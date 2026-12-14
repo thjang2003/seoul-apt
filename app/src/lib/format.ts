@@ -1,4 +1,5 @@
 // 화면 표기. 금액 입력값은 만원 단위.
+import type { ListUnit } from './types';
 
 const nf = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
 export const MINUS = '−';
@@ -59,3 +60,25 @@ export function area(min: number, max: number): string {
 
 /** 받은 바이트 → "412KB", "1.2MB" */
 export const bytes = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))}KB` : `${(b / 1048576).toFixed(1)}MB`);
+
+/**
+ * 비교 단지 고르기 목록: "단지명 · 면적 그룹", 가나다순.
+ * 이름·면적 그룹이 같은 단지가 둘 이상이면 법정동을, 그래도 같으면 준공연도를 붙여 구분한다.
+ */
+export function compareOptions(
+  units: Pick<ListUnit, 'id' | 'g' | 'nm' | 'dong' | 'b'>[],
+  groupLabel: Map<string, string>,
+): { key: string; label: string }[] {
+  const tally = (xs: string[]) => xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map<string, number>());
+  const base = units.map((u) => `${u.nm} · ${groupLabel.get(u.g) ?? u.g}`);
+  const n1 = tally(base);
+  const withDong = base.map((l, i) => ((n1.get(l) ?? 0) > 1 ? `${l} · ${units[i].dong}` : l));
+  const n2 = tally(withDong);
+  return units
+    .map((u, i) => {
+      const l = withDong[i];
+      const label = (n2.get(l) ?? 0) > 1 && u.b != null ? `${l} · ${u.b}년 준공` : l;
+      return { key: `${u.id}|${u.g}`, label };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label, 'ko'));
+}

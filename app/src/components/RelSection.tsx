@@ -3,7 +3,7 @@
 // - 비교 단지: 창 k의 두 단지 ㎡당 중위가 비율 (두 단지 모두 그 창에 거래 min_cagr_n건 이상)
 import { useEffect, useMemo, useState } from 'react';
 import { loadDetail, loadList } from '../lib/data';
-import { num, pct } from '../lib/format';
+import { compareOptions, num, pct } from '../lib/format';
 import type { DetailUnit, ListUnit, Meta, Unit, WindowStat } from '../lib/types';
 import { PriceChart, type Pt, type RefLine } from './PriceChart';
 
@@ -100,10 +100,9 @@ export function RelSection({ meta, gu, guName, unit, det, gl }: Props) {
   const labels = useMemo(() => new Map(meta.area_groups.map((a) => [a.key, a.label])), [meta]);
   const opts = useMemo(
     () =>
-      (clist ?? [])
-        .filter((u) => !(cgu === gu && u.id === unit.id && u.g === unit.g))
-        .map((u) => ({ key: `${u.id}|${u.g}`, label: `${u.nm} · ${labels.get(u.g) ?? u.g}` }))
-        .sort((a, b) => a.label.localeCompare(b.label, 'ko')),
+      compareOptions(clist ?? [], labels).filter(
+        (o) => !(cgu === gu && o.key === `${unit.id}|${unit.g}`),
+      ),
     [clist, cgu, gu, unit.id, unit.g, labels],
   );
   const cname = opts.find((o) => o.key === ckey)?.label ?? '';

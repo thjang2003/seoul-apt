@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { area, eok, pct, qLabel, won } from './format';
+import { area, compareOptions, eok, pct, qLabel, won } from './format';
 import { aptHash, decodeId, encodeId, parseHash } from './route';
 import { niceRange } from './scale';
 import { sanitize } from './storage';
@@ -103,5 +103,25 @@ describe('저장된 입력값 검사', () => {
     expect(s.pmin).toBe(60000);
     expect(s.pmax).toBeNull();
     expect(s.crit).toEqual({ chg: { w: 3, dir: 'low', p: 2 }, age: { w: 3 } });
+  });
+});
+
+describe('비교 단지 목록', () => {
+  const groups = new Map([['84', '84형']]);
+  const u = (id: string, nm: string, dong: string, b: number | null) => ({ id, g: '84', nm, dong, b });
+  it('이름이 같으면 동을, 동도 같으면 준공연도를 붙인다', () => {
+    const opts = compareOptions(
+      [u('a', '아남', '보문동6가', 1994), u('b', '아남', '하월곡동', 1996), u('c', '극동', '석관동', 1990),
+        u('d', '뉴캐슬', '대조동', 2013), u('e', '뉴캐슬', '대조동', 2014)],
+      groups,
+    );
+    expect(opts.map((o) => o.label)).toEqual([
+      '극동 · 84형',
+      '뉴캐슬 · 84형 · 대조동 · 2013년 준공',
+      '뉴캐슬 · 84형 · 대조동 · 2014년 준공',
+      '아남 · 84형 · 보문동6가',
+      '아남 · 84형 · 하월곡동',
+    ]);
+    expect(opts[0].key).toBe('c|84');
   });
 });
