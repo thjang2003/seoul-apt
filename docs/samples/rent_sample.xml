@@ -1,8 +1,1 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<OpenAPI_ServiceResponse>
-<cmmMsgHeader>
-  <errMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</errMsg>
-  <returnAuthMsg>등록되지 않은 서비스키</returnAuthMsg>
-  <returnReasonCode>30</returnReasonCode>
-</cmmMsgHeader>
-</OpenAPI_ServiceResponse>
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><response><header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header><body><items><item><aptNm>성원대치2단지아파트</aptNm><aptSeq>11680-280</aptSeq><buildYear>1992</buildYear><contractTerm> </contractTerm><contractType> </contractType><dealDay>5</dealDay><dealMonth>9</dealMonth><dealYear>2026</dealYear><deposit>55,000</deposit><excluUseAr>39</excluUseAr><floor>7</floor><jibun>12</jibun><monthlyRent>0</monthlyRent><preDeposit> </preDeposit><preMonthlyRent> </preMonthlyRent><roadnm>개포로109길 9</roadnm><roadnmbcd>0</roadnmbcd><roadnmbonbun>00009</roadnmbonbun><roadnmbubun>00000</roadnmbubun><roadnmcd>4166040</roadnmcd><roadnmseq>1</roadnmseq><roadnmsggcd>11680</roadnmsggcd><sggCd>11680</sggCd><umdNm>개포동</umdNm><useRRRight> </useRRRight></item></items><numOfRows>1</numOfRows><pageNo>1</pageNo><totalCount>1351</totalCount></body></response>

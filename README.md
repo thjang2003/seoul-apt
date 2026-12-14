@@ -15,8 +15,9 @@ pip install -r requirements.txt
 ```bash
 python3 scripts/probe_api_v1.py                      # API 응답 필드 확인 → docs/api_fields.md
 python3 scripts/collect_trades_v1.py --dry-run       # 받을 작업 수 확인
-python3 scripts/collect_trades_v1.py --kinds trade   # 매매 수집 (끊겨도 다시 실행하면 이어받음)
-python3 scripts/collect_trades_v1.py --kinds rent    # 전월세 수집
+python3 scripts/collect_trades_v1.py                 # 매매·전월세 모두 수집 (처음부터 약 30분, 끊겨도 다시 실행하면 이어받음)
+python3 scripts/collect_trades_v1.py --kinds trade   # 매매만
+python3 scripts/collect_trades_v1.py --kinds rent    # 전월세만
 python3 -m pytest -q data_pipeline/tests             # 단위 테스트
 ```
 

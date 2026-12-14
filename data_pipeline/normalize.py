@@ -15,6 +15,13 @@
 - deal_method   중개거래 / 직거래 / 미상(옛 자료는 구분값 없음)
 - is_direct     직거래
 - is_land_lease 토지임대부 아파트
+
+전월세 정제 컬럼 (필드: docs/api_fields.md, 2026-12-14 확인)
+- apt_id        단지 ID (aptSeq, 매매와 같은 값)
+- deposit       보증금 (만원), monthly_rent 월세 (만원, 없으면 0)
+- is_jeonse     전세 (월세 0)
+- contract_type 계약구분 신규 / 갱신 / 빈 값(2021년 무렵 이전 자료 등)
+- is_renewal    갱신 계약
 """
 from __future__ import annotations
 
@@ -130,7 +137,7 @@ def normalize_trades(raw: pd.DataFrame) -> pd.DataFrame:
 
 
 def normalize_rents(raw: pd.DataFrame) -> pd.DataFrame:
-    """전월세 원본 → 정제 테이블. (필드는 실제 응답으로 확인 후 확정 — docs/api_fields.md)"""
+    """전월세 원본 → 정제 테이블."""
     if raw.empty:
         return raw
     df = _rename(raw.copy(), RENT_FIELDS)
@@ -138,9 +145,11 @@ def normalize_rents(raw: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame(index=df.index)
     out["sgg_cd"] = df["sgg_cd"].astype("string")
     out["gu_name"] = out["sgg_cd"].map(gu).astype("string")
-    for col in ("umd_name", "apt_name", "jibun", "apt_seq", "contract_type", "contract_term", "renewal_right_used"):
+    for col in ("umd_name", "apt_name", "jibun", "apt_seq", "road_name", "contract_type", "contract_term", "renewal_right_used"):
         if col in df.columns:
             out[col] = df[col].astype("string")
+    ct = out["contract_type"] if "contract_type" in out.columns else pd.Series("", index=out.index, dtype="string")
+    out["is_renewal"] = ct.fillna("").str.strip().eq("갱신").astype(bool)
     out["apt_id"] = _apt_id(df)
     out["build_year"] = _num(df["build_year"], "int").astype("Int16")
     out["deal_date"] = _deal_date(df)

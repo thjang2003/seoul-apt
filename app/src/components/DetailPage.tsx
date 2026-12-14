@@ -97,6 +97,9 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
   const cb = unit && budget > 0 ? costBreakdown(unit.med, unit.amax, meta.costs) : null;
   const need = unit && cb ? unit.med + cb.total : 0;
   const gs = meta.gu[gu];
+  // 전세가율 기준: 갱신 계약을 뺐으면 '신규 전세' (config/metrics.yaml jeonse.exclude_renewal)
+  const newOnly = meta.rules.jeonse_exclude_renewal === true;
+  const jLabel = newOnly ? '신규 전세' : '전세';
   const periods: [string, [string, string], PeriodStat | undefined][] = [
     ['최근 12개월', meta.windows.recent, det?.pr],
     ['5년 전', meta.windows.y5, det?.p5],
@@ -138,6 +141,17 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
                 label="전고점 대비"
                 value={pct(unit.dd)}
                 sub={det?.peak ? `${qLabel(det.peak[0])}까지 4개 분기 ${eok(det.peak[1])}` : '거래가 적어 계산 안 함'}
+              />
+              <Fig
+                label="전세가율"
+                value={meta.rent_available ? pct(unit.jr, 0, false) : '—'}
+                sub={
+                  !meta.rent_available
+                    ? '전월세 자료 수집 전'
+                    : unit.jr != null
+                      ? `${jLabel} ${det?.jn ?? '—'}건 · 중위 ${eok(det?.jmed)}`
+                      : `최근 12개월 ${jLabel} ${det?.jn ?? 0}건`
+                }
               />
             </div>
 
@@ -259,13 +273,23 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
 
               <h2 className="gap">전세가율</h2>
               {meta.rent_available ? (
-                unit.jr != null ? (
-                  <p>
-                    <b>{pct(unit.jr, 0, false)}</b> · 최근 12개월 전세 보증금 중위 {won(det.jmed)} ({det.jn}건) ÷ 매매 중위가
+                <>
+                  {unit.jr != null ? (
+                    <p>
+                      최근 12개월 {jLabel} 보증금 중위 {won(det.jmed)}({det.jn}건) ÷ 매매 중위가 {won(unit.med)} ={' '}
+                      <b>{pct(unit.jr, 0, false)}</b>
+                    </p>
+                  ) : (
+                    <p>
+                      최근 12개월 {jLabel} 거래가 {det.jn ?? 0}건이라 계산하지 않았습니다({String(meta.rules.min_jeonse_n)}건 이상일 때 계산).
+                    </p>
+                  )}
+                  <p className="note">
+                    {newOnly
+                      ? '월세·반전세는 빼고, 갱신 계약은 인상 상한(5%) 때문에 시세보다 낮아 뺐습니다. 계약구분이 없는 옛 신고 건은 포함합니다.'
+                      : '월세·반전세는 빼고 계산했습니다. 신규·갱신 계약을 모두 포함합니다.'}
                   </p>
-                ) : (
-                  <p>최근 12개월 전세 거래가 {String(meta.rules.min_jeonse_n)}건 미만이라 계산하지 않았습니다.</p>
-                )
+                </>
               ) : (
                 <p className="note">전월세 실거래 자료를 아직 받지 못해 계산 전입니다.</p>
               )}

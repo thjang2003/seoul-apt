@@ -65,7 +65,7 @@ TRADE_FIELDS: dict[str, FieldSpec] = {
 }
 
 # 국토교통부_아파트 전월세 실거래가 자료 (15126474)
-# 아직 실제 응답으로 확인하지 못한 예상 필드다. probe_api_v1.py 실행 결과로 확정한다.
+# 2026-12-14 실제 응답으로 확인한 25개 필드 (docs/api_fields.md). 계약구분·종전 계약 값은 2021년 무렵부터 채워진다.
 RENT_FIELDS: dict[str, FieldSpec] = {
     "sggCd": FieldSpec("sgg_cd", "시군구코드"),
     "umdNm": FieldSpec("umd_name", "법정동 이름"),
@@ -85,6 +85,14 @@ RENT_FIELDS: dict[str, FieldSpec] = {
     "useRRRight": FieldSpec("renewal_right_used", "갱신요구권 사용 여부"),
     "preDeposit": FieldSpec("prev_deposit", "종전 계약 보증금 (만원)", "amount"),
     "preMonthlyRent": FieldSpec("prev_monthly_rent", "종전 계약 월세 (만원)", "amount"),
+    # 도로명 필드는 매매 API와 달리 전부 소문자 이름으로 온다 (2026-12-14 실제 응답 확인)
+    "roadnm": FieldSpec("road_name", "도로명주소 (건물번호 포함)"),
+    "roadnmsggcd": FieldSpec("road_sgg_cd", "도로명주소 시군구코드"),
+    "roadnmcd": FieldSpec("road_cd", "도로명코드"),
+    "roadnmseq": FieldSpec("road_seq", "도로명 일련번호"),
+    "roadnmbcd": FieldSpec("road_basement_cd", "도로명 지상/지하 구분 (0: 지상)"),
+    "roadnmbonbun": FieldSpec("road_bonbun", "건물 본번 (5자리, 0 채움)"),
+    "roadnmbubun": FieldSpec("road_bubun", "건물 부번 (5자리, 0 채움)"),
 }
 
 FIELDS_BY_KIND = {"trade": TRADE_FIELDS, "rent": RENT_FIELDS}

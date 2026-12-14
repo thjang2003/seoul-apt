@@ -116,7 +116,11 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
         "data_range": {"from": data_range[0], "to": data_range[1]},
         "windows": {k: _window_dates(v) for k, v in res["windows"].items()},
         "last_q": res["last_qi"],
-        "rules": {"window_months": cfg["window_months"], **cfg["filters"], **cfg["sample"], "recent_trades_limit": cfg["recent_trades_limit"]},
+        "rules": {
+            "window_months": cfg["window_months"], **cfg["filters"], **cfg["sample"],
+            "jeonse_exclude_renewal": bool(cfg.get("jeonse", {}).get("exclude_renewal", False)),
+            "recent_trades_limit": cfg["recent_trades_limit"],
+        },
         "counts": res["counts"],
         "rent_available": rent_available,
         "costs": load_config("costs"),

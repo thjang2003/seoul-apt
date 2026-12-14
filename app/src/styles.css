@@ -213,7 +213,7 @@ details.opts summary { min-height: 44px; display: flex; align-items: center; fon
 .empty h2 { margin-bottom: 8px; }
 
 /* 상세 */
-.figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 24px; }
+.figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; }
 .fig.wide { grid-column: 1 / -1; }
 .fig .lab { font-size: 14px; color: var(--ink2); }
 .fig .v { font-size: clamp(24px, 6vw, 34px); font-weight: 500; line-height: 1.15; margin-top: 2px; white-space: nowrap; }
@@ -221,8 +221,9 @@ details.opts summary { min-height: 44px; display: flex; align-items: center; fon
 .fig .s { font-size: 14px; color: var(--ink2); margin-top: 3px; }
 .fig .badge { margin-top: 6px; }
 @media (min-width: 900px) {
-  .figs { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
-  .fig.wide { grid-column: auto; }
+  /* 넓은 화면: 큰 숫자는 왼쪽 두 줄, 나머지 4개 지표는 오른쪽 2×2 */
+  .figs { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+  .fig.wide { grid-column: auto; grid-row: span 2; }
 }
 .chead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 34px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }

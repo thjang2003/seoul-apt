@@ -101,6 +101,8 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
           <p className="note basis">
             최근 12개월({dot(w0)}~{dot(w1)}) 중위 거래가가 매수 가능 가격 이하인 단지·면적입니다. 해제·직거래는 빼고 계산했고,
             상승률은 ㎡당 중위가의 연평균입니다. 표본 적음은 최근 12개월 거래 {String(meta.rules.low_sample_n)}건 미만입니다.
+            {meta.rent_available &&
+              ` 전세가율은 최근 12개월 ${meta.rules.jeonse_exclude_renewal === true ? '신규 ' : ''}전세 보증금 중위 ÷ 매매 중위가입니다.`}
           </p>
         </div>
       </section>

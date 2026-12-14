@@ -15,6 +15,7 @@ CFG = {
     "window_months": 12,
     "filters": {"exclude_cancelled": True, "include_direct": False, "exclude_land_lease": True},
     "sample": {"low_sample_n": 3, "min_cagr_n": 3, "min_rolling_n": 3, "min_jeonse_n": 3},
+    "jeonse": {"exclude_renewal": True},
     "recent_trades_limit": 5,
 }
 
@@ -110,11 +111,12 @@ def test_area_comparison_uses_price_per_m2():
     assert math.isclose(res["gu"].loc["11680", "cagr_y5"], 2 ** (1 / 5) - 1)
 
 
-def rent(apt_seq="", deposit=60_000, monthly=0, date="2026-06-01", group="84", jibun="1-1") -> dict:
+def rent(apt_seq="", deposit=60_000, monthly=0, date="2026-06-01", group="84", jibun="1-1", ctype="") -> dict:
     return {
         "sgg_cd": "11680", "umd_name": "대치동", "jibun": jibun, "apt_name": "단지A-1", "apt_seq": apt_seq,
         "apt_id": f"11680|대치동|{jibun}|단지A-1", "deal_date": pd.Timestamp(date), "deposit": deposit,
         "monthly_rent": monthly, "is_jeonse": monthly == 0, "area_m2": 84.0, "area_group": group,
+        "contract_type": ctype, "is_renewal": ctype == "갱신",
     }
 
 
@@ -132,6 +134,17 @@ def test_jeonse_ratio():
     a = res["units"].set_index(["apt_id", "area_group"]).loc[("A-1", "84")]
     assert a["jn"] == 3 and a["jmed"] == 60_000          # 월세 거래 제외
     assert math.isclose(a["jr"], 60_000 / 110_000)
+
+
+@pytest.mark.parametrize("exclude_renewal,jn,jmed", [(True, 3, 60_000), (False, 5, 50_000)])
+def test_jeonse_ratio_renewal_option(exclude_renewal, jn, jmed):
+    # 신규 2건 + 계약구분 빈 값 1건 + 갱신 2건(보증금이 낮다)
+    rows = [rent(deposit=50_000, ctype="신규"), rent(deposit=70_000, ctype="신규"), rent(deposit=60_000)]
+    rows += [rent(deposit=40_000, ctype="갱신"), rent(deposit=45_000, ctype="갱신")]
+    cfg = {**CFG, "jeonse": {"exclude_renewal": exclude_renewal}}
+    res = compute_units(frame(base_rows()), pd.DataFrame(rows), AS_OF, cfg)
+    a = res["units"].set_index(["apt_id", "area_group"]).loc[("A-1", "84")]
+    assert a["jn"] == jn and a["jmed"] == jmed
 
 
 def test_jeonse_ratio_needs_enough_samples():

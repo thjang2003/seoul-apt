@@ -175,12 +175,17 @@ def attach_rent_ids(rents: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame:
     return merged.drop(columns=["matched_id"])
 
 
-def jeonse_stats(rents: pd.DataFrame | None, trades: pd.DataFrame, windows: dict) -> pd.DataFrame:
-    """단위별 최근 12개월 전세 보증금 중위값과 거래 수."""
+def jeonse_stats(
+    rents: pd.DataFrame | None, trades: pd.DataFrame, windows: dict, exclude_renewal: bool = False
+) -> pd.DataFrame:
+    """단위별 최근 12개월 전세 보증금 중위값과 거래 수. exclude_renewal이면 갱신 계약을 뺀다."""
     if rents is None or rents.empty:
         return _empty_unit_frame(["jn", "jmed"])
     r = attach_rent_ids(rents, trades)
-    r = r[r["is_jeonse"].astype(bool).to_numpy() & in_window(r["deal_date"], windows["recent"]).to_numpy()]
+    keep = r["is_jeonse"].astype(bool).to_numpy() & in_window(r["deal_date"], windows["recent"]).to_numpy()
+    if exclude_renewal and "is_renewal" in r.columns:
+        keep &= ~r["is_renewal"].astype(bool).to_numpy()
+    r = r[keep]
     return r.groupby(UNIT, observed=True).agg(jn=("deposit", "size"), jmed=("deposit", "median"))
 
 
@@ -200,7 +205,7 @@ def compute_units(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Ti
         last_date=("deal_date", "last"), last_price=("price", "last")
     )
     stats = stats.join(area_rng).join(last).join(rolling_peak(trades_f, last_qi, smp["min_rolling_n"]))
-    stats = stats.join(jeonse_stats(rents, trades, windows))
+    stats = stats.join(jeonse_stats(rents, trades, windows, cfg.get("jeonse", {}).get("exclude_renewal", False)))
     stats["low_sample"] = stats["n_recent"] < smp["low_sample_n"]
     jr_ok = stats.get("jn", pd.Series(0, index=stats.index)).fillna(0) >= smp["min_jeonse_n"]
     stats["jr"] = (stats.get("jmed", np.nan) / stats["med_recent"]).where(jr_ok)

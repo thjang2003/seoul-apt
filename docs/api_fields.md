@@ -1,6 +1,6 @@
 # 실거래가 API 응답 필드 매핑
 
-> 자동 생성: `python3 scripts/probe_api_v1.py` · 생성 시각 2026-12-14 20:58 KST · 이번 실행 호출 수 매매 4회, 전월세 1회
+> 자동 생성: `python3 scripts/probe_api_v1.py` · 생성 시각 2026-12-14 22:11 KST · 이번 실행 호출 수 매매 4회, 전월세 6회
 > 상세 페이지에 출력 명세가 없어 **의미는 실제 응답 값과 필드명으로 해석**했다. 사전 정의: `data_pipeline/fields.py`
 
 ## 공통 사항
@@ -83,35 +83,56 @@
 ## 전월세: 국토교통부_아파트 전월세 실거래가 자료 (15126474)
 
 - 호출 주소: `https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent`
-- **상태: 확인 실패** — HTTP 403 / `ApiAuthError`
-- 응답: `SERVICE_KEY_IS_NOT_REGISTERED_ERROR / 등록되지 않은 서비스키 (code=30, http=403)`
-- 응답 원문: `docs/samples/rent_sample.xml`
+- 상태: **정상** (resultCode `000`, resultMsg `OK`)
+- 확인 호출: 강남구(11680) 202609, numOfRows=1 → 1건 수신, totalCount 1351
+- 페이지 동작: pageNo=2, numOfRows=1 → 다른 1건 수신 (**pageNo·numOfRows 동작함**)
+- 채움률 조사: 202609 전체 1351건, 201512 전체 1534건 (강남구)
+- 응답 원문(1건): `docs/samples/rent_sample.xml`
 
-> 이 인증키로 이 API의 **활용신청이 되어 있지 않거나, 승인 후 반영 전**이다.
-> 공공데이터포털에서 "국토교통부_아파트 전월세 실거래가 자료"(15126474) 활용신청 → 승인 후 `python3 scripts/probe_api_v1.py`를 다시 실행하면 이 절이 채워진다.
+| 필드 | 의미(해석) | 예시 값 | 채움률 202609 | 채움률 201512 | 정규화 컬럼 | 비고 |
+|---|---|---|---|---|---|---|
+| `sggCd` | 시군구코드 | 11680 | 100% | 100% | `sgg_cd` |  |
+| `umdNm` | 법정동 이름 | 개포동 | 100% | 100% | `umd_name` |  |
+| `aptNm` | 단지명 | 성원대치2단지아파트 | 100% | 100% | `apt_name` |  |
+| `aptSeq` | 단지 일련번호 | 11680-280 | 100% | 100% | `apt_seq` |  |
+| `jibun` | 지번 | 12 | 100% | 100% | `jibun` |  |
+| `buildYear` | 건축년도 | 1992 | 100% | 100% | `build_year` |  |
+| `dealYear` | 계약 연도 | 2026 | 100% | 100% | `deal_year` |  |
+| `dealMonth` | 계약 월 | 9 | 100% | 100% | `deal_month` |  |
+| `dealDay` | 계약 일 | 5 | 100% | 100% | `deal_day` |  |
+| `deposit` | 보증금 (만원, 쉼표 포함 문자열) | 55,000 | 100% | 100% | `deposit` |  |
+| `monthlyRent` | 월세 (만원, 0이면 전세) | 0 | 100% | 100% | `monthly_rent` |  |
+| `excluUseAr` | 전용면적 (㎡) | 39 | 100% | 100% | `area_m2` |  |
+| `floor` | 층 | 7 | 100% | 100% | `floor` |  |
+| `contractTerm` | 계약기간 | (빈 값) | 99% | 3% | `contract_term` |  |
+| `contractType` | 계약구분 (신규 / 갱신) | (빈 값) | 99% | 3% | `contract_type` |  |
+| `useRRRight` | 갱신요구권 사용 여부 | (빈 값) | 19% | 0% | `renewal_right_used` |  |
+| `preDeposit` | 종전 계약 보증금 (만원) | (빈 값) | 51% | 1% | `prev_deposit` |  |
+| `preMonthlyRent` | 종전 계약 월세 (만원) | (빈 값) | 26% | 0% | `prev_monthly_rent` |  |
+| `roadnm` | **사전에 없는 필드 — 의미 확인 필요** | 개포로109길 9 | 100% | 100% | - |  |
+| `roadnmbcd` | **사전에 없는 필드 — 의미 확인 필요** | 0 | 87% | 98% | - |  |
+| `roadnmbonbun` | **사전에 없는 필드 — 의미 확인 필요** | 00009 | 100% | 100% | - |  |
+| `roadnmbubun` | **사전에 없는 필드 — 의미 확인 필요** | 00000 | 100% | 100% | - |  |
+| `roadnmcd` | **사전에 없는 필드 — 의미 확인 필요** | 4166040 | 100% | 100% | - |  |
+| `roadnmseq` | **사전에 없는 필드 — 의미 확인 필요** | 1 | 100% | 100% | - |  |
+| `roadnmsggcd` | **사전에 없는 필드 — 의미 확인 필요** | 11680 | 100% | 100% | - |  |
 
-### 예상 필드 (미확인)
+### 값 관찰 (강남구 202609 전체 기준)
 
-| 필드 | 예상 의미 | 정규화 컬럼 |
-|---|---|---|
-| `sggCd` | 시군구코드 | `sgg_cd` |
-| `umdNm` | 법정동 이름 | `umd_name` |
-| `aptNm` | 단지명 | `apt_name` |
-| `aptSeq` | 단지 일련번호 | `apt_seq` |
-| `jibun` | 지번 | `jibun` |
-| `buildYear` | 건축년도 | `build_year` |
-| `dealYear` | 계약 연도 | `deal_year` |
-| `dealMonth` | 계약 월 | `deal_month` |
-| `dealDay` | 계약 일 | `deal_day` |
-| `deposit` | 보증금 (만원, 쉼표 포함 문자열) | `deposit` |
-| `monthlyRent` | 월세 (만원, 0이면 전세) | `monthly_rent` |
-| `excluUseAr` | 전용면적 (㎡) | `area_m2` |
-| `floor` | 층 | `floor` |
-| `contractTerm` | 계약기간 | `contract_term` |
-| `contractType` | 계약구분 (신규 / 갱신) | `contract_type` |
-| `useRRRight` | 갱신요구권 사용 여부 | `renewal_right_used` |
-| `preDeposit` | 종전 계약 보증금 (만원) | `prev_deposit` |
-| `preMonthlyRent` | 종전 계약 월세 (만원) | `prev_monthly_rent` |
+- `sggCd`: `11680` 1351건
+- `dealYear`: `2026` 1351건
+- `dealMonth`: `9` 1351건
+- `contractType`: `갱신` 690건, `신규` 646건, `(빈 값)` 15건
+- `useRRRight`: `(빈 값)` 1089건, `사용` 262건
+- `roadnmbcd`: `0` 1175건, `(빈 값)` 176건
+- `roadnmbubun`: `00000` 1328건, `00001` 9건, `00007` 4건, `00014` 3건, `00003` 2건, `00008` 2건, `00004` 2건, `00005` 1건
+- `roadnmseq`: `1` 729건, `0` 269건, `5` 103건, `2` 90건, `3` 78건, `4` 51건, `8` 31건
+- `roadnmsggcd`: `11680` 1351건
+
+### 단지 식별
+
+- 응답에 단지 일련번호 `aptSeq`가 있다 → **단지 ID로 `aptSeq`를 쓴다**.
+- 표본 1351건에서 단지 290곳, (법정동, 지번, 단지명) 조합이 2개 이상인 aptSeq: 0곳
 
 ## 정제 규칙 (수집 → 정제 단계에서 적용)
 
