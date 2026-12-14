@@ -100,6 +100,9 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
   // 전세가율 기준: 갱신 계약을 뺐으면 '신규 전세' (config/metrics.yaml jeonse.exclude_renewal)
   const newOnly = meta.rules.jeonse_exclude_renewal === true;
   const jLabel = newOnly ? '신규 전세' : '전세';
+  // 같은 전용면적끼리 짝지은 전세·매매 (config/metrics.yaml jeonse.area_step_m2)
+  const jt = det?.jt ?? [];
+  const jUsed = jt.reduce((s, t) => s + t[3], 0);
   const periods: [string, [string, string], PeriodStat | undefined][] = [
     ['최근 12개월', meta.windows.recent, det?.pr],
     ['5년 전', meta.windows.y5, det?.p5],
@@ -148,9 +151,13 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
                 sub={
                   !meta.rent_available
                     ? '전월세 자료 수집 전'
-                    : unit.jr != null
-                      ? `${jLabel} ${det?.jn ?? '—'}건 · 중위 ${eok(det?.jmed)}`
-                      : `최근 12개월 ${jLabel} ${det?.jn ?? 0}건`
+                    : !det
+                      ? '—'
+                      : jt.length === 1
+                        ? `전용 ${jt[0][0]}㎡대 · ${jLabel} ${jt[0][3]}건`
+                        : jt.length > 1
+                          ? `면적 ${jt.length}개 평균 · ${jLabel} ${jUsed}건`
+                          : '같은 면적 비교 자료 부족'
                 }
               />
             </div>
@@ -274,17 +281,47 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
               <h2 className="gap">전세가율</h2>
               {meta.rent_available ? (
                 <>
-                  {unit.jr != null ? (
-                    <p>
-                      최근 12개월 {jLabel} 보증금 중위 {won(det.jmed)}({det.jn}건) ÷ 매매 중위가 {won(unit.med)} ={' '}
-                      <b>{pct(unit.jr, 0, false)}</b>
-                    </p>
+                  {jt.length > 0 ? (
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>전용면적</th>
+                          <th>{jLabel} 중위</th>
+                          <th>매매 중위</th>
+                          <th>전세가율</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {jt.map(([ab, n, smed, jn, jmed, jr]) => (
+                          <tr key={ab}>
+                            <td>{ab}㎡대</td>
+                            <td>
+                              {eok(jmed)}
+                              <small>{jn}건</small>
+                            </td>
+                            <td>
+                              {eok(smed)}
+                              <small>{n}건</small>
+                            </td>
+                            <td>{pct(jr, 0, false)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   ) : (
                     <p>
-                      최근 12개월 {jLabel} 거래가 {det.jn ?? 0}건이라 계산하지 않았습니다({String(meta.rules.min_jeonse_n)}건 이상일 때 계산).
+                      같은 전용면적에서 최근 12개월 {jLabel} {String(meta.rules.min_jeonse_n)}건 이상과 매매가 함께 있는 면적이
+                      없어 계산하지 않았습니다(이 면적 그룹의 {jLabel} {det.jn ?? 0}건).
+                    </p>
+                  )}
+                  {jt.length > 1 && (
+                    <p className="note">
+                      이 단지의 전세가율 {pct(unit.jr, 0, false)}는 면적별 전세가율을 매매 거래 수로 가중평균한 값입니다.
                     </p>
                   )}
                   <p className="note">
+                    최근 12개월, 같은 단지·같은 전용면적({String(meta.rules.jeonse_area_step_m2 ?? 1)}㎡ 단위)의 전세 보증금과 매매가만
+                    비교합니다. 면적이 다른 집끼리는 섞지 않습니다.{' '}
                     {newOnly
                       ? '월세·반전세는 빼고, 갱신 계약은 인상 상한(5%) 때문에 시세보다 낮아 뺐습니다. 계약구분이 없는 옛 신고 건은 포함합니다.'
                       : '월세·반전세는 빼고 계산했습니다. 신규·갱신 계약을 모두 포함합니다.'}

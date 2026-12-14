@@ -133,6 +133,9 @@ export type PeriodStat = [number | null, number, number | null];
 /** [계약일, 층, 금액, 전용면적, 유형("중"|"직"|"")] */
 export type Trade = [string, number | null, number, number, string];
 
+/** [전용면적(㎡, 내림), 매매 수, 매매 중위, 신규 전세 수, 전세 보증금 중위, 전세가율] */
+export type JeonseRow = [number, number, number, number, number, number];
+
 export interface DetailUnit {
   jibun: string | null;
   road: string | null;
@@ -141,8 +144,10 @@ export interface DetailUnit {
   p10: PeriodStat;
   peak: [number, number] | null;
   now: number | null;
+  /** 최근 12개월 신규 전세 거래 수 (이 단지·면적 그룹 전체) */
   jn: number | null;
-  jmed: number | null;
+  /** 같은 전용면적끼리 짝지은 전세가율 표 */
+  jt: JeonseRow[];
   q: [number, number, number][];
   y: [number, number, number][];
   tr: Trade[];

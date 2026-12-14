@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from data_pipeline.metrics import (
-    apply_filters, attach_rent_ids, compute_units, make_windows, quarter_index, quarter_label,
+    apply_filters, area_bucket, attach_rent_ids, compute_units, make_windows, quarter_index, quarter_label,
 )
 
 AS_OF = pd.Timestamp("2026-12-14")
@@ -111,11 +111,11 @@ def test_area_comparison_uses_price_per_m2():
     assert math.isclose(res["gu"].loc["11680", "cagr_y5"], 2 ** (1 / 5) - 1)
 
 
-def rent(apt_seq="", deposit=60_000, monthly=0, date="2026-06-01", group="84", jibun="1-1", ctype="") -> dict:
+def rent(apt_seq="", deposit=60_000, monthly=0, date="2026-06-01", group="84", jibun="1-1", ctype="", area=84.0) -> dict:
     return {
         "sgg_cd": "11680", "umd_name": "대치동", "jibun": jibun, "apt_name": "단지A-1", "apt_seq": apt_seq,
         "apt_id": f"11680|대치동|{jibun}|단지A-1", "deal_date": pd.Timestamp(date), "deposit": deposit,
-        "monthly_rent": monthly, "is_jeonse": monthly == 0, "area_m2": 84.0, "area_group": group,
+        "monthly_rent": monthly, "is_jeonse": monthly == 0, "area_m2": area, "area_group": group,
         "contract_type": ctype, "is_renewal": ctype == "갱신",
     }
 
@@ -132,8 +132,10 @@ def test_jeonse_ratio():
     rents = pd.DataFrame([rent(deposit=d) for d in (50_000, 60_000, 70_000)] + [rent(deposit=10_000, monthly=100)])
     res = compute_units(frame(base_rows()), rents, AS_OF, CFG)
     a = res["units"].set_index(["apt_id", "area_group"]).loc[("A-1", "84")]
-    assert a["jn"] == 3 and a["jmed"] == 60_000          # 월세 거래 제외
+    assert a["jn"] == 3                                   # 월세 거래 제외
     assert math.isclose(a["jr"], 60_000 / 110_000)
+    row = res["jeonse_area"].iloc[0]                      # 84㎡대: 매매 3건 중위 110,000 / 전세 3건 중위 60,000
+    assert (row["ab"], row["n"], row["smed"], row["jn"], row["jmed"]) == (84.0, 3, 110_000, 3, 60_000)
 
 
 @pytest.mark.parametrize("exclude_renewal,jn,jmed", [(True, 3, 60_000), (False, 5, 50_000)])
@@ -144,7 +146,7 @@ def test_jeonse_ratio_renewal_option(exclude_renewal, jn, jmed):
     cfg = {**CFG, "jeonse": {"exclude_renewal": exclude_renewal}}
     res = compute_units(frame(base_rows()), pd.DataFrame(rows), AS_OF, cfg)
     a = res["units"].set_index(["apt_id", "area_group"]).loc[("A-1", "84")]
-    assert a["jn"] == jn and a["jmed"] == jmed
+    assert a["jn"] == jn and res["jeonse_area"].iloc[0]["jmed"] == jmed
 
 
 def test_jeonse_ratio_needs_enough_samples():
@@ -152,6 +154,36 @@ def test_jeonse_ratio_needs_enough_samples():
     res = compute_units(frame(base_rows()), rents, AS_OF, CFG)
     a = res["units"].set_index(["apt_id", "area_group"]).loc[("A-1", "84")]
     assert pd.isna(a["jr"])
+
+
+def test_area_bucket_groups_same_size_only():
+    got = area_bucket(pd.Series([84.43, 84.97, 85.01, 59.99, 84.0]), 1).tolist()
+    assert got == [84.0, 84.0, 85.0, 59.0, 84.0]
+
+
+def test_jeonse_ratio_never_mixes_areas():
+    # 같은 면적 그룹(40형대 이하)이라도 매매는 20㎡, 전세는 35㎡뿐이면 전세가율을 만들지 않는다
+    sales = [trade(apt="C-1", date=d, price=20_000, area=20.0, group="40") for d in ("2026-03-01", "2026-06-01", "2026-09-01")]
+    rents = pd.DataFrame([rent(apt_seq="C-1", deposit=25_000, area=35.0, group="40") for _ in range(3)])
+    res = compute_units(frame(sales), rents, AS_OF, CFG)
+    c = res["units"].set_index(["apt_id", "area_group"]).loc[("C-1", "40")]
+    assert c["jn"] == 3 and pd.isna(c["jr"])
+    assert res["jeonse_area"].empty
+
+
+def test_jeonse_ratio_weights_areas_by_sales():
+    # 20㎡대: 매매 1건 20,000 / 전세 3건 18,000 → 90%
+    # 35㎡대: 매매 3건 30,000 / 전세 3건 15,000 → 50%
+    # 단위 전세가율 = (0.9×1 + 0.5×3) ÷ 4 = 60%
+    sales = [trade(apt="C-1", date="2026-05-01", price=20_000, area=20.5, group="40")]
+    sales += [trade(apt="C-1", date=d, price=30_000, area=35.2, group="40") for d in ("2026-03-01", "2026-06-01", "2026-09-01")]
+    rents = [rent(apt_seq="C-1", deposit=18_000, area=20.1, group="40") for _ in range(3)]
+    rents += [rent(apt_seq="C-1", deposit=15_000, area=35.9, group="40") for _ in range(3)]
+    res = compute_units(frame(sales), pd.DataFrame(rents), AS_OF, CFG)
+    c = res["units"].set_index(["apt_id", "area_group"]).loc[("C-1", "40")]
+    assert c["jn"] == 6
+    assert math.isclose(c["jr"], (0.9 * 1 + 0.5 * 3) / 4)
+    assert res["jeonse_area"]["ab"].tolist() == [20.0, 35.0]
 
 
 @pytest.mark.parametrize("include_direct,expected", [(False, 110_000), (True, 105_000)])

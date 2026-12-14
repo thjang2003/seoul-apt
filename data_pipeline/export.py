@@ -79,6 +79,12 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
         res["recent_trades"], ["deal_date", "floor", "price", "area_m2", "deal_method"],
         lambda r: [_date(r[0]), _i(r[1]), _i(r[2]), _f(r[3], 2), method_code.get(r[4], "")],
     )
+    # 같은 면적끼리 짝지은 전세가율 표: [전용면적(내림), 매매 수, 매매 중위, 신규 전세 수, 전세 중위, 전세가율]
+    ja = res.get("jeonse_area")
+    jt = {} if ja is None or ja.empty else collect(
+        ja.sort_values(["apt_id", "area_group", "ab"]), ["ab", "n", "smed", "jn", "jmed", "jr"],
+        lambda r: [_f(r[0], 2), _i(r[1]), _i(r[2]), _i(r[3]), _i(r[4]), _f(r[5], 4)],
+    )
 
     unit_counts: dict[str, int] = {}
     for region in regions:
@@ -102,7 +108,7 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
                 "p10": [_i(r["med_y10"]), _i(r["n_y10"]), _f(r["ppm_y10"])],
                 "peak": [_i(r["peak_qi"]), _i(r["peak"])] if pd.notna(r.get("peak")) else None,
                 "now": _i(r.get("roll_now")),
-                "jn": _i(r.get("jn")), "jmed": _i(r.get("jmed")),
+                "jn": _i(r.get("jn")), "jt": jt.get(key, []),
                 "q": q.get(key, []), "y": y.get(key, []), "tr": trades.get(key, []),
             }
         base = {"code": code, "name": region["name"], "as_of": _date(res["as_of"])}
@@ -119,6 +125,7 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
         "rules": {
             "window_months": cfg["window_months"], **cfg["filters"], **cfg["sample"],
             "jeonse_exclude_renewal": bool(cfg.get("jeonse", {}).get("exclude_renewal", False)),
+            "jeonse_area_step_m2": float(cfg.get("jeonse", {}).get("area_step_m2", 1)),
             "recent_trades_limit": cfg["recent_trades_limit"],
         },
         "counts": res["counts"],
