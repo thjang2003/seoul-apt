@@ -1,0 +1,35 @@
+# 실거래가 수집 설정
+# 출처: CLAUDE.md 4장 (2026-12-14). 동작 확인 결과는 docs/api_fields.md 참고.
+
+apis:
+  trade:
+    title: 국토교통부_아파트 매매 실거래가 상세 자료
+    data_go_kr_id: "15126468"
+    url: https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev
+  rent:
+    title: 국토교통부_아파트 전월세 실거래가 자료
+    data_go_kr_id: "15126474"
+    url: https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent
+
+period:
+  # 실행 시점의 이번 달을 포함해 거꾸로 몇 개월을 받을지.
+  # 133개월 = 11년 + 이번 달.
+  # "최근 12개월 중위가 vs 10년 전 같은 12개월 중위가"로 10년 CAGR을 내려면 11년치가 필요하다.
+  months_back: 133
+
+request:
+  num_of_rows: 1000      # 2026-12-14 확인: 1000건 요청 시 972건(노원구 2020-07)을 한 번에 수신
+  timeout_sec: 60
+  delay_sec: 0.2         # 워커마다 호출 사이 대기(초)
+  workers: 4             # 동시 호출 수. 공공 API에 부담을 주지 않는 선에서 작게 유지
+  max_retries: 5         # 일시 오류 재시도 횟수 (지수 백오프)
+  backoff_base_sec: 2
+
+quota:
+  daily_limit_per_api: 10000   # 개발계정 API별 하루 호출 한도 (CLAUDE.md 4장)
+  reserve_calls: 300           # 한도에 닿기 전에 멈추는 여유분
+
+refresh:
+  # 월말 + settle_days 이전에 받은 달은 "확정 전"으로 보고 다음 실행 때 다시 받는다.
+  # 실거래 신고 기한(계약 후 30일) + 해제 신고 반영 여유 → 사실상 최근 2~3개월을 매번 다시 받음
+  settle_days: 60
