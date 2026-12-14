@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { area, eok, pct, qLabel, won } from './format';
+import { aptHash, decodeId, encodeId, parseHash } from './route';
+import { niceRange } from './scale';
+import { sanitize } from './storage';
+
+describe('금액 표기', () => {
+  it.each([
+    [125000, '12억 5,000만원'],
+    [120000, '12억원'],
+    [9500, '9,500만원'],
+    [0, '0만원'],
+    [-2500, '−2,500만원'],
+  ])('won(%i) = %s', (v, s) => expect(won(v)).toBe(s));
+  it('값이 없으면 대시', () => expect(won(null)).toBe('—'));
+  it.each([
+    [98000, '9.8억'],
+    [98500, '9.85억'],
+    [120000, '12억'],
+    [9500, '9,500만'],
+  ])('eok(%i) = %s', (v, s) => expect(eok(v)).toBe(s));
+});
+
+describe('비율·기간 표기', () => {
+  it('부호와 자릿수', () => {
+    expect(pct(0.0321)).toBe('+3.2%');
+    expect(pct(-0.12)).toBe('−12.0%');
+    expect(pct(0)).toBe('0.0%');
+    expect(pct(0.0004)).toBe('0.0%');
+    expect(pct(0.6812, 0, false)).toBe('68%');
+    expect(pct(null)).toBe('—');
+  });
+  it('분기 번호', () => {
+    expect(qLabel(8107)).toBe('2026년 4분기');
+    expect(qLabel(8064)).toBe('2016년 1분기');
+  });
+  it('면적 범위', () => {
+    expect(area(84.93, 84.93)).toBe('84.93㎡');
+    expect(area(59.9, 84.97)).toBe('59.9~84.97㎡');
+  });
+});
+
+describe('해시 라우팅', () => {
+  it('단지 주소를 만들고 다시 읽는다', () => {
+    const h = aptHash('11710', '11710-262', '135');
+    expect(h).toBe('apt-11710-11710-262-135');
+    expect(parseHash('#' + h)).toEqual({ name: 'apt', gu: '11710', id: '11710-262', g: '135' });
+  });
+  it('영문·숫자가 아닌 ID도 왕복한다', () => {
+    const id = '11290|청량리동|123|샹그레빌';
+    const enc = encodeId(id);
+    expect(enc).toMatch(/^x[0-9a-f]+$/);
+    expect(decodeId(enc)).toBe(id);
+    expect(parseHash('#' + aptHash('11290', id, '84'))).toEqual({ name: 'apt', gu: '11290', id, g: '84' });
+  });
+  it('목록과 시작 화면', () => {
+    expect(parseHash('#list')).toEqual({ name: 'list' });
+    expect(parseHash('')).toEqual({ name: 'home' });
+    expect(parseHash('#')).toEqual({ name: 'home' });
+    expect(parseHash('#apt-xyz')).toEqual({ name: 'home' });
+    expect(parseHash('#apt-11110-xzz-84')).toEqual({ name: 'home' });
+  });
+});
+
+describe('축 눈금', () => {
+  it('보기 좋은 간격', () => {
+    const r = niceRange(65000, 157500, 4);
+    expect(r.step).toBe(25000);
+    expect(r.lo).toBe(50000);
+    expect(r.hi).toBe(175000);
+    expect(r.ticks).toEqual([50000, 75000, 100000, 125000, 150000, 175000]);
+  });
+  it('값이 하나여도 범위를 만든다', () => {
+    const r = niceRange(50000, 50000, 4);
+    expect(r.lo).toBeLessThan(50000);
+    expect(r.hi).toBeGreaterThan(50000);
+  });
+});
+
+describe('저장된 입력값 검사', () => {
+  it('이상한 값은 버린다', () => {
+    expect(sanitize(null)).toBeNull();
+    const s = sanitize({ gus: ['11110', 'bad', 3, '11110'], cash: -5, loan: 1.6, sort: 'evil', hideLow: 'yes', yearFrom: 1990 })!;
+    expect(s.gus).toEqual(['11110']);
+    expect(s.cash).toBe(0);
+    expect(s.loan).toBe(2);
+    expect(s.sort).toBe('fit');
+    expect(s.hideLow).toBe(false);
+    expect(s.yearFrom).toBe(1990);
+    expect(s.yearTo).toBeNull();
+  });
+});

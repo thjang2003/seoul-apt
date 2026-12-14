@@ -1,0 +1,171 @@
+// 앱 상태(입력값, 해시 라우팅, 구별 목록 자료)를 들고 화면을 고른다.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DetailPage } from './components/DetailPage';
+import { Footer } from './components/Footer';
+import { Home } from './components/Home';
+import { ListPage } from './components/ListPage';
+import { loadList, loadMeta } from './lib/data';
+import { affordability, filterUnits, matchUnits, sortMatches } from './lib/recommend';
+import { parseHash, type Route } from './lib/route';
+import { SAMPLE, loadInputs, saveInputs, type Inputs } from './lib/storage';
+import type { ListFile, Meta, Unit } from './lib/types';
+
+const PAGE = 30;
+
+const unitCache = new WeakMap<ListFile, Unit[]>();
+function unitsOf(f: ListFile): Unit[] {
+  let us = unitCache.get(f);
+  if (!us) {
+    us = f.units.map((u) => ({ ...u, gu: f.code, guName: f.name }));
+    unitCache.set(f, us);
+  }
+  return us;
+}
+
+export default function App() {
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [metaErr, setMetaErr] = useState<string | null>(null);
+  const [route, setRoute] = useState<Route>(() => parseHash(location.hash));
+  const [saved] = useState(loadInputs);
+  const [inp, setInp] = useState<Inputs>(saved ?? SAMPLE);
+  const [sample, setSample] = useState(saved == null);
+  const [shown, setShown] = useState(PAGE);
+  const [files, setFiles] = useState<Record<string, ListFile>>({});
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const listY = useRef(0);
+  const prev = useRef<Route>(route);
+
+  useEffect(() => {
+    loadMeta().then(setMeta, (e: unknown) => setMetaErr(String(e)));
+  }, []);
+
+  // 목록 → 상세 → 목록으로 돌아오면 보던 위치로 되돌린다
+  useEffect(() => {
+    const on = () => {
+      const next = parseHash(location.hash);
+      if (prev.current.name === 'list') listY.current = window.scrollY;
+      prev.current = next;
+      setRoute(next);
+    };
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  useLayoutEffect(() => {
+    window.scrollTo(0, route.name === 'list' ? listY.current : 0);
+  }, [route]);
+
+  useEffect(() => {
+    if (!sample) saveInputs(inp);
+  }, [inp, sample]);
+
+  const needGus = route.name === 'apt' && !inp.gus.includes(route.gu) ? [...inp.gus, route.gu] : inp.gus;
+  const needKey = needGus.join(',');
+  useEffect(() => {
+    let live = true;
+    for (const c of needKey ? needKey.split(',') : []) {
+      loadList(c).then(
+        (f) => {
+          if (live) setFiles((p) => (p[c] ? p : { ...p, [c]: f }));
+        },
+        (e: unknown) => {
+          if (live) setErrs((p) => ({ ...p, [c]: String(e) }));
+        },
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [needKey]);
+
+  const update = (p: Partial<Inputs>) => {
+    setInp((o) => ({ ...o, ...p }));
+    setSample(false);
+    setShown(PAGE);
+    listY.current = 0;
+  };
+
+  const budget = inp.cash + inp.loan;
+  const afford = useMemo(() => (meta ? affordability(budget, meta.costs) : null), [meta, budget]);
+  const selUnits = useMemo(() => inp.gus.flatMap((c) => (files[c] ? unitsOf(files[c]) : [])), [inp.gus, files]);
+  const filtered = useMemo(() => filterUnits(selUnits, inp), [selUnits, inp]);
+  const matches = useMemo(
+    () => (meta && afford ? sortMatches(matchUnits(filtered, afford, meta.costs), inp.sort) : []),
+    [filtered, afford, meta, inp.sort],
+  );
+  const pending = inp.gus.filter((c) => !files[c] && !errs[c]);
+  const failed = inp.gus.filter((c) => errs[c]);
+
+  if (metaErr) {
+    return (
+      <header className="band top">
+        <div className="wrap">
+          <h1>서울 아파트 예산 맞춤</h1>
+          <p className="sub">자료를 불러오지 못했습니다. 새로고침해 보세요. ({metaErr})</p>
+        </div>
+      </header>
+    );
+  }
+  if (!meta || !afford) {
+    return (
+      <header className="band top">
+        <div className="wrap">
+          <h1>서울 아파트 예산 맞춤</h1>
+          <p className="sub">실거래 자료를 불러오는 중…</p>
+        </div>
+      </header>
+    );
+  }
+
+  let page;
+  if (route.name === 'list') {
+    page = (
+      <ListPage
+        meta={meta}
+        inp={inp}
+        update={update}
+        afford={afford}
+        filtered={filtered}
+        matches={matches}
+        shown={shown}
+        more={() => setShown((s) => s + PAGE)}
+        pending={pending}
+      />
+    );
+  } else if (route.name === 'apt') {
+    const f = files[route.gu];
+    const unit = f ? (unitsOf(f).find((u) => u.id === route.id && u.g === route.g) ?? null) : undefined;
+    page = (
+      <DetailPage
+        key={`${route.gu}|${route.id}|${route.g}`}
+        meta={meta}
+        gu={route.gu}
+        id={route.id}
+        g={route.g}
+        unit={unit}
+        listErr={errs[route.gu]}
+        budget={budget}
+      />
+    );
+  } else {
+    page = (
+      <Home
+        meta={meta}
+        inp={inp}
+        update={update}
+        sample={sample}
+        afford={afford}
+        units={filtered}
+        matches={matches}
+        pending={pending}
+        failed={failed}
+      />
+    );
+  }
+
+  return (
+    <>
+      {page}
+      <Footer meta={meta} />
+    </>
+  );
+}
