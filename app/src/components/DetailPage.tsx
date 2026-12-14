@@ -1,12 +1,17 @@
-// 단지 상세: 핵심 수치, 가격 추이, 예산 대비, 상승률 비교, 기간별 중위가, 전세가율, 최근 거래.
+// 단지 상세: 핵심 수치, 가격 추이, 내 기준 점수, 이 가격에 사면, 상승률 비교, 기간별 중위가,
+// 구 안 상대 위치·비교 단지, 전세가율(과거 포함), 최근 거래.
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { loadDetail } from '../lib/data';
 import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, won } from '../lib/format';
-import type { DetailUnit, Meta, PeriodStat, Unit } from '../lib/types';
+import type { Match } from '../lib/recommend';
+import { critName, critText, type CritSettings } from '../lib/score';
+import type { Inputs } from '../lib/storage';
+import type { DetailUnit, Meta, Unit } from '../lib/types';
 import { CagrBars } from './CagrBars';
 import { CostList } from './CostList';
 import { PriceChart, periodLabel, type Pt } from './PriceChart';
+import { RelSection } from './RelSection';
 import { Seg } from './Seg';
 
 interface Props {
@@ -17,7 +22,12 @@ interface Props {
   /** undefined = 목록 불러오는 중, null = 목록에 없음 */
   unit: Unit | null | undefined;
   listErr?: string;
-  budget: number;
+  inp: Inputs;
+  /** 지금 조건의 후보이면 점수가 붙은 항목, 아니면 null */
+  match: Match | null;
+  rank: number;
+  total: number;
+  set: CritSettings;
 }
 
 function Fig({ label, value, sub, wide, flag }: { label: string; value: string; sub?: string; wide?: boolean; flag?: string }) {
@@ -37,7 +47,10 @@ function firstFullYear(meta: Meta) {
   return mm === 1 ? yy : yy + 1;
 }
 
-export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
+/** 기간별 표에 보여 줄 창: 최근, 1·2·3·5·10년 전 */
+const PERIOD_KS = [0, 1, 2, 3, 5, 10];
+
+export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, total, set }: Props) {
   const [det, setDet] = useState<DetailUnit | null | undefined>(undefined);
   const [got, setGot] = useState(0);
   const [err, setErr] = useState<string | null>(null);
@@ -94,20 +107,23 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
       ? `연도별 중위 거래가 · ${lastYear}년은 ${monthDay(meta.as_of)} 계약분까지`
       : '분기별 중위 거래가 · 거래가 없는 분기는 선을 끊음';
 
-  const cb = unit && budget > 0 ? costBreakdown(unit.med, unit.amax, meta.costs) : null;
+  const price = inp.mode === 'price';
+  const budget = inp.cash + inp.loan;
+  const cb = unit ? costBreakdown(unit.med, unit.amax, meta.costs) : null;
   const need = unit && cb ? unit.med + cb.total : 0;
   const gs = meta.gu[gu];
+  const minN = Number(meta.rules.min_cagr_n);
   // 전세가율 기준: 갱신 계약을 뺐으면 '신규 전세' (config/metrics.yaml jeonse.exclude_renewal)
   const newOnly = meta.rules.jeonse_exclude_renewal === true;
   const jLabel = newOnly ? '신규 전세' : '전세';
   // 같은 전용면적끼리 짝지은 전세·매매 (config/metrics.yaml jeonse.area_step_m2)
   const jt = det?.jt ?? [];
   const jUsed = jt.reduce((s, t) => s + t[3], 0);
-  const periods: [string, [string, string], PeriodStat | undefined][] = [
-    ['최근 12개월', meta.windows.recent, det?.pr],
-    ['5년 전', meta.windows.y5, det?.p5],
-    ['10년 전', meta.windows.y10, det?.p10],
-  ];
+  const year = Number(meta.as_of.slice(0, 4));
+  const wmap = new Map((det?.w ?? []).map((r) => [r[0], r]));
+  const w0 = wmap.get(0);
+  const winOf = (k: number) => meta.hwin.find((r) => r[0] === k);
+  const crits = new Map(meta.score.criteria.map((c) => [c.key, c]));
 
   return (
     <main>
@@ -138,8 +154,8 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
                 sub={`거래 ${unit.n}건 · ㎡당 ${num(unit.ppm)}만원 · 마지막 거래 ${dot(unit.ld)} ${eok(unit.lp)}`}
                 flag={unit.lo ? '표본 적음' : undefined}
               />
-              <Fig label="5년 연평균" value={pct(unit.c5)} sub="㎡당 중위가" />
-              <Fig label="10년 연평균" value={pct(unit.c10)} sub="㎡당 중위가" />
+              <Fig label="3년 변화" value={pct(unit.c3)} sub={`㎡당 중위가 · ${guName} ${pct(gs?.c3)}`} />
+              <Fig label="5년 연평균" value={pct(unit.c5)} sub={`㎡당 중위가 · ${guName} ${pct(gs?.c5)}`} />
               <Fig
                 label="전고점 대비"
                 value={pct(unit.dd)}
@@ -176,7 +192,15 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
             </div>
             {det ? (
               <>
-                <PriceChart key={mode} pts={pts} mode={mode} k0={k0} k1={k1} peak={det.peak ? det.peak[1] : null} idle={idle} />
+                <PriceChart
+                  key={mode}
+                  pts={pts}
+                  mode={mode}
+                  k0={k0}
+                  k1={k1}
+                  refs={det.peak ? [{ v: det.peak[1], label: `전고점 ${eok(det.peak[1])}` }] : []}
+                  idle={idle}
+                />
                 <p className="note">
                   {det.peak ? `점선은 전고점: 4개 분기(12개월) 이동 중위가의 최댓값(${qLabel(det.peak[0])}까지). ` : ''}
                   차트를 누르거나 끌면 그 기간 값이 위에 나옵니다. 해제·직거래 제외.
@@ -214,18 +238,82 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
         <section className="band">
           <div className="wrap cols">
             <div className="block">
+              <h2>내 기준 점수</h2>
+              {match && match.score != null ? (
+                <>
+                  <p className="score-line">
+                    <b>{Math.round(match.score)}점</b> · 지금 후보 {total.toLocaleString('ko-KR')}개 중 {rank}위
+                  </p>
+                  <table className="score-tbl">
+                    <thead>
+                      <tr>
+                        <th>기준</th>
+                        <th>값</th>
+                        <th>점수</th>
+                        <th>가중치</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {match.parts.map((pt) => {
+                        const c = crits.get(pt.key);
+                        if (!c) return null;
+                        return (
+                          <tr key={pt.key}>
+                            <td>
+                              {critName(c, set[pt.key])}
+                              <small>{c.labels[set[pt.key].dir]} 높은 점수</small>
+                            </td>
+                            <td>{critText(c, pt.v)}</td>
+                            <td>{Math.round(pt.s)}</td>
+                            <td>{meta.score.weight_labels[pt.w]}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <p className="note">
+                    점수는 지금 목록의 후보 안에서 기준마다 매긴 순위(0~100, 값이 없으면 {meta.score.missing_percentile})를
+                    가중치로 평균한 값입니다. 가중치와 방향은 목록 화면의 "내 기준"에서 바꿉니다. 미래 가격을 예측하지 않습니다.
+                  </p>
+                </>
+              ) : (
+                <p className="note">
+                  {match
+                    ? '목록 화면의 "내 기준"에서 기준을 하나 이상 고르면 점수가 나옵니다.'
+                    : '지금 입력한 지역·가격 조건의 후보가 아니라서 점수를 매기지 않았습니다.'}
+                </p>
+              )}
+
               {cb && (
                 <>
-                  <h2>입력한 예산으로 보면</h2>
+                  <h2 className="gap">{price ? '이 가격에 사면' : '입력한 예산으로 보면'}</h2>
                   <p>
-                    중위가 {won(unit.med)}에 산다면 부대비용 {won(cb.total)}이 더 들어 모두 {won(need)}입니다. 입력한 예산{' '}
-                    {won(budget)}보다 {won(Math.abs(budget - need))} {budget >= need ? '적습니다' : '많습니다'}.
+                    중위가 {won(unit.med)}에 산다면 부대비용 {won(cb.total)}이 더 들어 모두 {won(need)}입니다.
+                    {!price &&
+                      budget > 0 &&
+                      ` 입력한 예산 ${won(budget)}보다 ${won(Math.abs(budget - need))} ${budget >= need ? '적습니다' : '많습니다'}.`}
                   </p>
                   <CostList b={cb} />
                 </>
               )}
 
-              <h2 className="gap">연평균 상승률 비교</h2>
+              <h2 className="gap">최근 1·2·3년 변화</h2>
+              <CagrBars
+                groups={[1, 2, 3].map((y) => ({
+                  title: `${y}년`,
+                  rows: [
+                    { label: `이 단지 ${gl}`, v: y === 1 ? unit.c1 : y === 2 ? unit.c2 : unit.c3, hl: true },
+                    { label: guName, v: (y === 1 ? gs?.c1 : y === 2 ? gs?.c2 : gs?.c3) ?? null },
+                    { label: '서울', v: y === 1 ? meta.seoul.c1 : y === 2 ? meta.seoul.c2 : meta.seoul.c3 },
+                  ],
+                }))}
+              />
+              <p className="note">
+                최근 12개월 ㎡당 중위가 ÷ 1·2·3년 전 같은 12개월 ㎡당 중위가 − 1 (누적). 두 기간 모두 거래가 {minN}건 이상일 때만
+                계산합니다.
+              </p>
+
+              <h2 className="gap">연평균 상승률</h2>
               <CagrBars
                 groups={[
                   {
@@ -247,8 +335,8 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
                 ]}
               />
               <p className="note">
-                모두 ㎡당 중위가로 계산했습니다. {guName}·서울은 그 기간에 거래된 모든 아파트를 합친 값이라 단지 구성이 바뀌면
-                함께 달라집니다. 두 기간 모두 거래가 {String(meta.rules.min_cagr_n)}건 이상일 때만 계산합니다.
+                모두 ㎡당 중위가 기준입니다. {guName}·서울은 두 기간에 모두 거래가 있는 단지마다 변화를 구해 그 중위값("가운데
+                단지")을 씁니다. 구·서울 전체 거래의 중위가는 어느 지역·단지가 많이 거래됐는지에 따라 흔들리기 때문입니다.
               </p>
 
               <h2 className="gap">기간별 중위가</h2>
@@ -259,24 +347,39 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
                     <th>중위가</th>
                     <th>㎡당</th>
                     <th>거래</th>
+                    <th>지금까지</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {periods.map(([lab, win, s]) => (
-                    <tr key={lab}>
-                      <td>
-                        {lab}
-                        <small>
-                          {shortDate(win[0])}~{shortDate(win[1])}
-                        </small>
-                      </td>
-                      <td>{eok(s?.[0])}</td>
-                      <td>{s?.[2] != null ? `${num(s[2])}만` : '—'}</td>
-                      <td>{s ? `${s[1]}건` : '—'}</td>
-                    </tr>
-                  ))}
+                  {PERIOD_KS.map((k) => {
+                    const r = wmap.get(k);
+                    const win = winOf(k);
+                    const ch =
+                      k > 0 && r && w0 && r[2] >= minN && w0[2] >= minN && r[3] && w0[3] ? w0[3] / r[3] - 1 : null;
+                    return (
+                      <tr key={k}>
+                        <td>
+                          {k === 0 ? '최근 12개월' : `${k}년 전`}
+                          {win && (
+                            <small>
+                              {shortDate(win[1])}~{shortDate(win[2])}
+                            </small>
+                          )}
+                        </td>
+                        <td>{eok(r?.[1])}</td>
+                        <td>{r?.[3] != null ? `${num(r[3])}만` : '—'}</td>
+                        <td>{r ? `${r[2]}건` : '0건'}</td>
+                        <td>{k === 0 ? '' : pct(ch)}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
+              <p className="note">지금까지 = 최근 12개월 ㎡당 중위가 ÷ 그 기간 ㎡당 중위가 − 1 (두 기간 모두 {minN}건 이상).</p>
+            </div>
+
+            <div className="block">
+              <RelSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} />
 
               <h2 className="gap">전세가율</h2>
               {meta.rent_available ? (
@@ -319,21 +422,61 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, budget }: Props) {
                       이 단지의 전세가율 {pct(unit.jr, 0, false)}는 면적별 전세가율을 매매 거래 수로 가중평균한 값입니다.
                     </p>
                   )}
+                  {(unit.j5 != null || unit.j10 != null) && (
+                    <p className="jhist">
+                      지금 {pct(unit.jr, 0, false)} · 직전 5년 평균 {pct(unit.j5, 0, false)} · 직전 10년 평균{' '}
+                      {pct(unit.j10, 0, false)}
+                    </p>
+                  )}
+                  {det.jy.length > 0 && (
+                    <details className="tbl">
+                      <summary>해마다 전세가율 보기</summary>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>기간</th>
+                            <th>전세가율</th>
+                            <th>매매</th>
+                            <th>전세</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {det.jy.map(([k, jr, nm, jm]) => {
+                            const win = winOf(k);
+                            return (
+                              <tr key={k}>
+                                <td>
+                                  {year - k}년
+                                  {win && (
+                                    <small>
+                                      {shortDate(win[1])}~{shortDate(win[2])}
+                                    </small>
+                                  )}
+                                </td>
+                                <td>{pct(jr, 0, false)}</td>
+                                <td>{nm ?? 0}건</td>
+                                <td>{jm ?? 0}건</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </details>
+                  )}
                   <p className="note">
-                    최근 12개월, 같은 단지·같은 전용면적({String(meta.rules.jeonse_area_step_m2 ?? 1)}㎡ 단위)의 전세 보증금과 매매가만
+                    같은 단지·같은 전용면적({String(meta.rules.jeonse_area_step_m2 ?? 1)}㎡ 단위)의 전세 보증금과 매매가만
                     비교합니다. 면적이 다른 집끼리는 섞지 않습니다.{' '}
                     {newOnly
                       ? '월세·반전세는 빼고, 갱신 계약은 인상 상한(5%) 때문에 시세보다 낮아 뺐습니다. 계약구분이 없는 옛 신고 건은 포함합니다.'
-                      : '월세·반전세는 빼고 계산했습니다. 신규·갱신 계약을 모두 포함합니다.'}
+                      : '월세·반전세는 빼고 계산했습니다. 신규·갱신 계약을 모두 포함합니다.'}{' '}
+                    계약구분은 2021년 무렵부터 채워져, 그 전 해(직전 10년 평균에 들어가는 해)에는 갱신 계약이 섞입니다.
                   </p>
                 </>
               ) : (
                 <p className="note">전월세 실거래 자료를 아직 받지 못해 계산 전입니다.</p>
               )}
-            </div>
 
-            <div className="block">
-              <h2>최근 거래</h2>
+              <h2 className="gap">최근 거래</h2>
               <p className="note">최근 12개월 {unit.n}건 · 아래는 최근 {det.tr.length}건(해제 거래 제외)</p>
               <table className="trades">
                 <thead>

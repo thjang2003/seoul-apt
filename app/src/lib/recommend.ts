@@ -1,8 +1,12 @@
-// "조건에 맞는 단지" 고르기와 정렬. 매수 권유가 아니라 예산 조건에 맞는지만 따진다.
+// "조건에 맞는 단지" 고르기와 정렬. 매수 권유가 아니라 예산·가격대 조건에 맞는지만 따진다.
 import { maxAffordable } from './costs';
+import type { Part, Scored } from './score';
 import type { Costs, Unit } from './types';
 
-export type SortKey = 'fit' | 'c5' | 'c10' | 'n' | 'jr';
+export type SortKey = 'score' | 'fit' | 'c5' | 'c10' | 'n' | 'jr';
+
+/** 찾기 방식: 가격대로 찾기(price) / 내 조건으로 찾기(budget, 현금 + 대출 → 최대 가격) */
+export type Mode = 'price' | 'budget';
 
 export interface Filters {
   /** 비어 있으면 모든 면적 그룹 */
@@ -22,10 +26,13 @@ export interface Afford {
 
 export interface Match {
   u: Unit;
-  /** 이 단위에 적용한 매수 가능 최대 가격 */
-  max: number;
-  /** 중위가 ÷ 매수 가능 최대 가격 (1에 가까울수록 예산에 가깝다) */
-  fit: number;
+  /** 이 단위에 적용한 최대 가격 (내 조건: 매수 가능 최대 가격, 가격대: 입력한 최대 가격, 없으면 null) */
+  max: number | null;
+  /** 중위가 ÷ 최대 가격 (1에 가까울수록 최대 가격에 가깝다) */
+  fit: number | null;
+  /** 내 기준 점수 0~100 (후보 안의 상대 순위, 고른 기준이 없으면 null) */
+  score: number | null;
+  parts: Part[];
 }
 
 export function affordability(budget: number, costs: Costs): Afford {
@@ -58,20 +65,37 @@ export function matchUnits(units: Unit[], a: Afford, costs: Costs): Match[] {
   const out: Match[] = [];
   for (const u of units) {
     const max = maxFor(u, a, costs);
-    if (max != null && max > 0 && u.med <= max) out.push({ u, max, fit: u.med / max });
+    if (max != null && max > 0 && u.med <= max) out.push({ u, max, fit: u.med / max, score: null, parts: [] });
   }
   return out;
 }
 
+/** 최근 12개월 중위가가 입력한 가격대(최소~최대, 둘 다 포함) 안인 단위. 비운 쪽은 제한 없음 */
+export function matchRange(units: Unit[], min: number | null, max: number | null): Match[] {
+  const lo = min ?? 0;
+  const hi = max ?? Infinity;
+  if (lo > hi) return [];
+  const out: Match[] = [];
+  for (const u of units) {
+    if (u.med >= lo && u.med <= hi) out.push({ u, max, fit: max ? u.med / max : null, score: null, parts: [] });
+  }
+  return out;
+}
+
+/** 점수 붙이기 (scoreUnits 결과는 ms와 같은 순서) */
+export const withScores = (ms: Match[], sc: Scored[]): Match[] => ms.map((m, i) => ({ ...m, score: sc[i].score, parts: sc[i].parts }));
+
 const KEYS: Record<SortKey, (m: Match) => number | null> = {
-  fit: (m) => m.fit,
+  score: (m) => m.score,
+  // 가격대로 찾기에서 최대 가격을 비우면 fit이 없으니 중위가로 (한 후보 묶음 안에서는 둘이 섞이지 않는다)
+  fit: (m) => m.fit ?? m.u.med,
   c5: (m) => m.u.c5,
   c10: (m) => m.u.c10,
   n: (m) => m.u.n,
   jr: (m) => m.u.jr,
 };
 
-const tie = (a: Match, b: Match) => b.fit - a.fit || b.u.n - a.u.n || a.u.nm.localeCompare(b.u.nm, 'ko');
+const tie = (a: Match, b: Match) => (b.fit ?? 0) - (a.fit ?? 0) || b.u.n - a.u.n || a.u.nm.localeCompare(b.u.nm, 'ko');
 
 /** 큰 값 먼저, 값이 없는 단위는 뒤로 */
 export function sortMatches(ms: Match[], key: SortKey): Match[] {

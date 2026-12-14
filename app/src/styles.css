@@ -73,6 +73,13 @@ table, .num, .price, .big, .v, input { font-variant-numeric: tabular-nums; }
 .needle line { stroke: var(--accent); stroke-width: 2; }
 .needle path { fill: var(--accent); }
 .needle text { fill: var(--ink); font-size: 14px; font-weight: 600; }
+/* 가격대로 찾기: 입력한 가격대를 옅은 띠로 */
+.scale .band { fill: var(--accent); opacity: 0.1; }
+/* 찾기 방식 전환 */
+.modes { margin-bottom: 18px; }
+.modes .seg { display: flex; width: 100%; max-width: 440px; }
+.modes .seg button { flex: 1; font-weight: 600; }
+.modes .note { margin-top: 8px; }
 .cap { font-size: 14px; color: var(--ink2); margin-top: 6px; min-height: 3em; }
 
 .costs {
@@ -187,6 +194,22 @@ details.opts summary { min-height: 44px; display: flex; align-items: center; fon
   max-width: 100%;
 }
 .basis { margin-top: 10px; max-width: 80ch; }
+/* 내 기준 점수 설정 */
+details.crit { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--face); padding: 0 14px; }
+details.crit > summary { min-height: 48px; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+details.crit > summary .cnt { font-weight: 400; color: var(--ink2); font-size: 14px; }
+details.crit > .note { max-width: 80ch; }
+.crit-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.crit-list li { padding: 12px 0; border-top: 1px solid var(--line); }
+.crit-list li.off .crit-n { color: var(--ink2); }
+.crit-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; }
+.crit-n { font-weight: 600; }
+.crit-h .seg button { min-width: 52px; padding: 0 10px; }
+.crit-o { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.crit-o .sel span { font-size: 14px; color: var(--ink2); }
+.crit-list .note { margin-top: 6px; font-size: 13px; }
+.crit-f { border-top: 1px solid var(--line); padding: 4px 0 14px; }
+.crit-f .linkbtn:disabled { opacity: 0.5; cursor: default; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .row { display: block; padding: 16px 0; border-bottom: 1px solid var(--line); text-decoration: none; color: inherit; }
 .rows li:first-child .row { padding-top: 4px; }
@@ -240,6 +263,10 @@ details.opts summary { min-height: 44px; display: flex; align-items: center; fon
 .chart .dot { fill: var(--ink); stroke: var(--face); stroke-width: 2; }
 .chart .dot.now { fill: var(--accent); }
 .chart .ref { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart .ref.alt { stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.refkey { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink2); margin-top: 2px; }
+.refkey span { display: inline-flex; align-items: center; gap: 6px; }
+.refkey svg { display: block; flex: none; }
 .chart .reft, .chart .lbl { paint-order: stroke; stroke: var(--face); stroke-width: 4px; stroke-linejoin: round; font-size: 13px; }
 .chart .reft { fill: var(--ink2); }
 .chart .lbl { fill: var(--ink); font-weight: 600; }
@@ -256,6 +283,18 @@ details.tbl table { max-width: 520px; }
 }
 .block > h2 { margin-bottom: 10px; }
 .block > h2.gap { margin-top: 34px; }
+.block > h3 { font-size: 17px; font-weight: 600; margin-bottom: 8px; }
+.block > h3.gap { margin-top: 24px; }
+.block > p + .chart, .block > p + table { margin-top: 10px; }
+.score-line { font-size: 16px; margin-bottom: 8px; }
+.score-line b { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* 기준 이름이 길어 첫 칸은 줄바꿈 허용 (좁은 화면 가로 넘침 방지) */
+.score-tbl td:first-child { white-space: normal; }
+.jhist { margin-top: 10px; font-variant-numeric: tabular-nums; }
+.cmp-pick { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 10px; }
+.cmp-pick .sel span { font-size: 14px; color: var(--ink2); }
+.cmp-pick .sel.grow { flex: 1 1 220px; min-width: 0; }
+.cmp-pick .sel.grow select { flex: 1; min-width: 0; width: 100%; }
 .block > p + .costs { margin-top: 14px; }
 .block > .note { margin-top: 8px; }
 .cg { margin-top: 10px; }

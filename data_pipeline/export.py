@@ -40,13 +40,19 @@ def _window_dates(win) -> list[str]:
     return [(start + pd.Timedelta(days=1)).strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")]
 
 
-def _area_block(row) -> dict:
-    return {
+def _area_block(row, ix: pd.DataFrame | None = None, years: list[int] | None = None) -> dict:
+    out = {
         "n": _i(row["n_recent"]), "ppm": _f(row["ppm_recent"]),
         "n5": _i(row["n_y5"]), "ppm5": _f(row["ppm_y5"]),
         "n10": _i(row["n_y10"]), "ppm10": _f(row["ppm_y10"]),
         "c5": _f(row["cagr_y5"], 4), "c10": _f(row["cagr_y10"], 4),
     }
+    for y in years or []:
+        out[f"c{y}"] = _f(row.get(f"ch{y}"), 4)
+    if ix is not None:
+        # 같은 단지 기준 상승 배수 [k, g_k(k년 전 → 최근), 비교한 단위 수] — 앱에서 구 대비 상대 위치의 과거 기준값을 만들 때 쓴다
+        out["ix"] = [[int(r.k), _f(r.g, 4), int(r.units)] for r in ix.sort_values("k").itertuples(index=False)]
+    return out
 
 
 def _dump(path: Path, obj) -> int:
@@ -79,6 +85,16 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
         res["recent_trades"], ["deal_date", "floor", "price", "area_m2", "deal_method"],
         lambda r: [_date(r[0]), _i(r[1]), _i(r[2]), _f(r[3], 2), method_code.get(r[4], "")],
     )
+    # 창 k별 [k, 중위가, 거래 수, ㎡당 중위가] (k=0 최근 12개월, k년 전 같은 12개월)
+    wtab = collect(
+        res["unit_w"].sort_values(["apt_id", "area_group", "k"]), ["k", "med", "n", "ppm"],
+        lambda r: [int(r[0]), _i(r[1]), int(r[2]), _f(r[3])],
+    )
+    # 창 k별 같은 면적 전세가율 [k, 전세가율, 짝지은 매매 수, 짝지은 전세 수]
+    jy = collect(
+        res["jeonse_hist"].sort_values(["apt_id", "area_group", "k"]), ["k", "jr", "n_m", "jn_m"],
+        lambda r: [int(r[0]), _f(r[1], 4), _i(r[2]), _i(r[3])],
+    ) if not res["jeonse_hist"].empty else {}
     # 같은 면적끼리 짝지은 전세가율 표: [전용면적(내림), 매매 수, 매매 중위, 신규 전세 수, 전세 중위, 전세가율]
     ja = res.get("jeonse_area")
     jt = {} if ja is None or ja.empty else collect(
@@ -99,16 +115,17 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
                 "n": _i(r["n_recent"]), "med": _i(r["med_recent"]), "ppm": _f(r["ppm_recent"]),
                 "c5": _f(r["cagr_y5"], 4), "c10": _f(r["cagr_y10"], 4), "dd": _f(r["dd"], 4),
                 "jr": _f(r.get("jr"), 4), "amin": _f(r["amin"], 2), "amax": _f(r["amax"], 2),
+                "c1": _f(r.get("ch1"), 4), "c2": _f(r.get("ch2"), 4), "c3": _f(r.get("ch3"), 4),
+                "rn": _f(r.get("rel_now"), 3), "r5": _f(r.get("rel_avg5"), 3), "r10": _f(r.get("rel_avg10"), 3),
+                "j5": _f(r.get("jr_avg5"), 4), "j10": _f(r.get("jr_avg10"), 4),
                 "lo": bool(r["low_sample"]), "ld": _date(r["last_date"]), "lp": _i(r["last_price"]),
             })
             details[f"{r['apt_id']}|{r['area_group']}"] = {
                 "jibun": r["jibun"], "road": r["road"],
-                "pr": [_i(r["med_recent"]), _i(r["n_recent"]), _f(r["ppm_recent"])],
-                "p5": [_i(r["med_y5"]), _i(r["n_y5"]), _f(r["ppm_y5"])],
-                "p10": [_i(r["med_y10"]), _i(r["n_y10"]), _f(r["ppm_y10"])],
+                "w": wtab.get(key, []),
                 "peak": [_i(r["peak_qi"]), _i(r["peak"])] if pd.notna(r.get("peak")) else None,
                 "now": _i(r.get("roll_now")),
-                "jn": _i(r.get("jn")), "jt": jt.get(key, []),
+                "jn": _i(r.get("jn")), "jt": jt.get(key, []), "jy": jy.get(key, []),
                 "q": q.get(key, []), "y": y.get(key, []), "tr": trades.get(key, []),
             }
         base = {"code": code, "name": region["name"], "as_of": _date(res["as_of"])}
@@ -121,6 +138,8 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
         "as_of": _date(res["as_of"]),
         "data_range": {"from": data_range[0], "to": data_range[1]},
         "windows": {k: _window_dates(v) for k, v in res["windows"].items()},
+        # 과거 비교 창 [k, 시작일, 끝일] — 최근 12개월 창을 k년 앞으로 옮긴 기간 (상세 w·jy, 목록 c1~c3·r5·r10·j5·j10)
+        "hwin": [[int(k), *_window_dates(v)] for k, v in res["hist_windows"]],
         "last_q": res["last_qi"],
         "rules": {
             "window_months": cfg["window_months"], **cfg["filters"], **cfg["sample"],
@@ -132,9 +151,14 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
         "rent_available": rent_available,
         "costs": load_config("costs"),
         "area_groups": load_config("area_groups")["groups"],
+        "score": load_config("score"),  # 내 기준 점수 기본 가중치·방향 (config/score.yaml)
         "regions": [{**r, "units": unit_counts.get(r["code"], 0)} for r in regions],
-        "seoul": _area_block(res["seoul"]),
-        "gu": {code: _area_block(gu.loc[code]) for code in gu.index},
+        "seoul": _area_block(res["seoul"], res["seoul_ix"], res["short_years"]),
+        "gu": {
+            code: _area_block(gu.loc[code], res["gu_ix"][res["gu_ix"]["sgg_cd"].astype(str) == str(code)], res["short_years"])
+            for code in gu.index
+        },
+        "history": {k: v for k, v in cfg.get("history", {}).items()},
         "sources": SOURCES,
     }
     sizes["meta.json"] = _dump(out_dir / "meta.json", meta)

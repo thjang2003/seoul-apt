@@ -1,5 +1,6 @@
 // 시작 화면의 눈금자: 선택한 구 단지(면적 그룹별)의 최근 12개월 중위가 분포 위에
-// 매수 가능 최대 가격을 바늘로 표시한다. 진한 막대가 예산 안이다.
+// 매수 가능 최대 가격을 바늘로(내 조건으로 찾기), 또는 입력한 가격대를 띠로(가격대로 찾기) 표시한다.
+// 진한 막대가 조건 안이다.
 import { useState, type PointerEvent } from 'react';
 import { eok } from '../lib/format';
 import { maxFor, type Afford } from '../lib/recommend';
@@ -12,6 +13,8 @@ interface Props {
   afford: Afford;
   costs: Costs;
   loading: boolean;
+  /** 가격대로 찾기: [최소, 최대] (비운 쪽은 제한 없음). 없으면 매수 가능 가격 바늘을 그린다 */
+  range?: [number | null, number | null];
 }
 
 /** 아래쪽은 각지고 위쪽 모서리만 둥근 막대 */
@@ -24,11 +27,13 @@ const T = 34; // 바늘 이름표 자리
 const H = 88; // 막대 높이
 const A = 26; // 축 글자 자리
 
-export function BudgetScale({ units, afford, costs, loading }: Props) {
+export function BudgetScale({ units, afford, costs, loading, range }: Props) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hov, setHov] = useState<number | null>(null);
 
-  const base = Math.max(afford.budget, 10000) * 1.6;
+  const [lo, hi] = range ?? [null, null];
+  const ref0 = range ? (hi ?? (lo != null ? lo * 1.5 : 100000)) : afford.budget;
+  const base = Math.max(ref0, 10000) * 1.6;
   const step = niceStep(base, w < 520 ? 4 : 6);
   const D = Math.ceil(base / step) * step;
   const nb = w < 520 ? 30 : 60;
@@ -39,8 +44,12 @@ export function BudgetScale({ units, afford, costs, loading }: Props) {
   let over = 0;
   let nOk = 0;
   for (const u of units) {
-    const max = maxFor(u, afford, costs);
-    const yes = max != null && u.med <= max;
+    let yes: boolean;
+    if (range) yes = u.med >= (lo ?? 0) && u.med <= (hi ?? Infinity);
+    else {
+      const max = maxFor(u, afford, costs);
+      yes = max != null && u.med <= max;
+    }
     if (yes) nOk++;
     if (u.med >= D) {
       over++;
@@ -55,7 +64,10 @@ export function BudgetScale({ units, afford, costs, loading }: Props) {
   const gap = colW > 6 ? 2 : 1;
   const ticks: number[] = [];
   for (let v = 0; v <= D + step / 2; v += step) ticks.push(v);
-  const needle = afford.small != null ? x(afford.small) : null;
+  const needle = !range && afford.small != null ? x(afford.small) : null;
+  const bandL = range ? x(Math.min(lo ?? 0, D)) : 0;
+  const bandR = range ? x(Math.min(hi ?? D, D)) : 0;
+  const inLabel = range ? '가격대 안' : '예산 안';
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -67,11 +79,12 @@ export function BudgetScale({ units, afford, costs, loading }: Props) {
   if (loading) cap = '단지 자료를 불러오는 중…';
   else if (units.length === 0) cap = '지역을 고르면 단지별 중위가 분포가 여기에 나옵니다.';
   else if (hov != null)
-    cap = `${eok(hov * bw)}~${eok((hov + 1) * bw)}: ${ok[hov] + no[hov]}개 중 예산 안 ${ok[hov]}개`;
+    cap = `${eok(hov * bw)}~${eok((hov + 1) * bw)}: ${ok[hov] + no[hov]}개 중 ${inLabel} ${ok[hov]}개`;
   else
     cap =
-      `막대 하나는 최근 12개월 중위가가 그 구간에 드는 단지·면적 수입니다. 진한 막대가 예산 안(${nOk}개)` +
+      `막대 하나는 최근 12개월 중위가가 그 구간에 드는 단지·면적 수입니다. 진한 막대가 ${inLabel}(${nOk}개)` +
       (over ? `, ${eok(D)} 넘는 ${over}개는 생략했습니다.` : '입니다.');
+  const rangeText = range ? `${lo != null ? eok(lo) : '0'}~${hi != null ? eok(hi) : ''}` : '';
 
   return (
     <div className="scale" ref={ref}>
@@ -80,11 +93,16 @@ export function BudgetScale({ units, afford, costs, loading }: Props) {
           width={w}
           height={T + H + A}
           role="img"
-          aria-label={`매수 가능 최대 가격 ${eok(afford.small)}. 선택 지역 단지·면적 ${units.length}개 중 ${nOk}개가 예산 안입니다.`}
+          aria-label={
+            range
+              ? `가격대 ${rangeText}. 선택 지역 단지·면적 ${units.length}개 중 ${nOk}개가 가격대 안입니다.`
+              : `매수 가능 최대 가격 ${eok(afford.small)}. 선택 지역 단지·면적 ${units.length}개 중 ${nOk}개가 예산 안입니다.`
+          }
           onPointerMove={onMove}
           onPointerDown={onMove}
           onPointerLeave={() => setHov(null)}
         >
+          {range && bandR > bandL && <rect className="band" x={bandL} y={T - 8} width={bandR - bandL} height={H + 8} />}
           <g className="hist">
             {ok.map((v, i) => {
               const bx = i * colW + gap / 2;
@@ -117,6 +135,15 @@ export function BudgetScale({ units, afford, costs, loading }: Props) {
               </g>
             ))}
           </g>
+          {range && bandR > bandL && (
+            <g className="needle">
+              {lo != null && lo > 0 && <line x1={bandL} x2={bandL} y1={T - 8} y2={T + H} />}
+              {hi != null && hi < D && <line x1={bandR} x2={bandR} y1={T - 8} y2={T + H} />}
+              <text x={Math.min(Math.max((bandL + bandR) / 2, 52), w - 52)} y={T - 21} textAnchor="middle">
+                {rangeText}
+              </text>
+            </g>
+          )}
           {needle != null && (
             <g className="needle">
               <line x1={needle} x2={needle} y1={T - 8} y2={T + H} />

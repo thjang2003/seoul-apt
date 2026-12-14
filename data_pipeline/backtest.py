@@ -1,0 +1,188 @@
+"""점수 기준 검증 (과거 자료 백테스트) — 2차 기획 1단계 (CLAUDE.md 11-4).
+
+질문: 과거 어느 시점(기준 시점 T)에 각 기준값이 높았던 단지가 그 뒤에 더 올랐나, 덜 올랐나?
+점수의 기본 방향(높을수록 좋게 볼지, 낮을수록 좋게 볼지)을 정하는 참고 자료이며, 미래 가격을 예측하지 않는다.
+
+방법
+- 기준 시점 T = 각 해의 기준일(월·일)과 같은 날. 기준값은 T까지의 거래만으로 계산한다(그 뒤 자료를 보지 않음).
+  · 창은 최근 12개월 창을 1년씩 옮긴 것(metrics.hist_windows)이라, 기준일을 기준으로 한 해 창을 그대로 다시 쓴다.
+  · 전고점 대비는 T까지의 거래로 4개 분기 이동 중위가를 다시 계산한다.
+- 이후 변화: T 다음 12개월 ㎡당 중위가 → 그다음 12개월(1년) / 그다음다음 12개월(2년) ㎡당 중위가 변화.
+  T가 들어 있는 창을 출발점으로 쓰지 않는 것은, 같은 거래가 기준값(예: 1년 변화의 분자, 전세가율의 분모)과
+  이후 변화의 출발점에 함께 들어가 생기는 가짜 되돌림(우연히 높게 찍힌 중위가가 다음 해 내려 보이는 것)을 막으려는 것이다.
+- 대상: T까지 12개월 거래 3건 이상, 이후 두 창 모두 3건 이상인 단위(단지 × 면적 그룹).
+- 같은 구 안에서 비교한다: 구마다 기준값·이후 변화를 백분위 순위로 바꾼 뒤 모아서 상관계수를 구한다(순위 상관).
+  상위 20%(구 안 기준값 상위 5분위)와 하위 20%의 이후 변화 중위값 차이도 함께 본다.
+"""
+from __future__ import annotations
+
+from itertools import product
+
+import numpy as np
+import pandas as pd
+
+from .metrics import (
+    UNIT, apply_filters, complex_info, hist_windows, jeonse_history, quarter_index, relative_position,
+    rolling_peak, same_complex_index, short_changes, window_table, _avg_years,
+)
+
+# 검증하는 기준: key → (이름, 설명). 값의 방향은 "값이 클수록"으로 읽는다.
+SIGNALS: dict[str, tuple[str, str]] = {
+    "c1": ("1년 상승률", "최근 창 ÷ 1년 전 창 ㎡당 중위가 − 1"),
+    "c2": ("2년 상승률", "최근 창 ÷ 2년 전 창 − 1"),
+    "c3": ("3년 상승률", "최근 창 ÷ 3년 전 창 − 1"),
+    "c5": ("5년 상승률", "최근 창 ÷ 5년 전 창 − 1 (연평균과 순위가 같다)"),
+    "dd": ("전고점 대비", "4개 분기 이동 중위가 ÷ 전고점 − 1 (0에 가까울수록 전고점 근처)"),
+    "rn": ("구 대비 가격 수준", "단위 ㎡당 중위가 ÷ 구 기준값"),
+    "rg": ("구 대비 수준 변화", "구 대비 가격 수준 ÷ 직전 5년 평균 − 1"),
+    "jr": ("전세가율", "같은 면적 신규 전세 중위 ÷ 매매 중위"),
+    "jg": ("전세가율 변화", "전세가율 − 직전 5년 평균 전세가율 (%p)"),
+    "age": ("연식(경과 연수)", "기준 시점 연도 − 건축년도 (클수록 오래됨)"),
+    "n": ("최근 거래량", "기준 시점까지 12개월 거래 수"),
+}
+
+
+def _shift(w: pd.DataFrame, offset: int) -> pd.DataFrame:
+    """기준일 창 번호 k를 T 기준(k' = k − offset)으로 바꾼다. T 이후 창(k < offset)은 버린다."""
+    out = w[w["k"] >= offset].copy()
+    out["k"] = out["k"] - offset
+    return out
+
+
+def signals_at(
+    offset: int, as_of: pd.Timestamp, unit_w: pd.DataFrame, gu_w: pd.DataFrame, j_unit: pd.DataFrame,
+    trades_f: pd.DataFrame, info: pd.DataFrame, cfg: dict,
+) -> pd.DataFrame:
+    """기준 시점 T = as_of − offset년에 T까지의 자료로 계산한 기준값 (단위별 한 행)."""
+    smp, hcfg = cfg["sample"], cfg.get("history", {})
+    min_n = int(smp["min_cagr_n"])
+    t = pd.Timestamp(as_of) - pd.DateOffset(years=offset)
+    uw = _shift(unit_w, offset)
+    base = uw[(uw["k"] == 0) & (uw["n"] >= min_n)].set_index(UNIT)[["n", "ppm"]]
+    out = base.join(short_changes(uw, UNIT, [1, 2, 3, 5], min_n).rename(columns=lambda c: c.replace("ch", "c")))
+    kmax = int(uw["k"].max()) if len(uw) else 0
+    gix = same_complex_index(uw, info["sgg_cd"], min_n, kmax, int(hcfg.get("min_index_units", 10)))
+    rel = relative_position(uw, _shift(gu_w, offset), gix, info["sgg_cd"], min_n, hcfg)
+    out = out.join(rel[["rel_now", "rel_avg5"]])
+    out["rn"] = out["rel_now"]
+    out["rg"] = out["rel_now"] / out["rel_avg5"] - 1
+    ju = _shift(j_unit, offset)
+    jw = ju.set_index(UNIT + ["k"])["jr"].astype("float64").unstack("k")
+    if 0 in jw.columns:
+        jdf = pd.DataFrame({"jr": jw[0], "j5": _avg_years(jw, range(1, 6), int(hcfg.get("min_years_5", 3)))})
+        out = out.join(jdf)
+        out["jg"] = out["jr"] - out["j5"]
+    else:
+        out["jr"] = out["jg"] = np.nan
+    last_qi = int(quarter_index(pd.Series([t])).iloc[0])
+    peak = rolling_peak(trades_f[trades_f["deal_date"] <= t], last_qi, int(smp["min_rolling_n"]))
+    out = out.join(peak[["dd"]])
+    out = out.reset_index()
+    out["built"] = out["apt_id"].map(info["built"])
+    out["age"] = t.year - out["built"].astype("float64")
+    out["sgg_cd"] = out["apt_id"].map(info["sgg_cd"]).astype("string")
+    out["t"] = t
+    return out
+
+
+def forward_changes(unit_w: pd.DataFrame, offset: int, horizons: list[int], min_n: int) -> pd.DataFrame:
+    """T 다음 12개월 창(k = offset − 1)에서 h년 뒤 창(k = offset − 1 − h)까지 ㎡당 중위가 변화. 열 f1, f2 ..."""
+    w = unit_w[unit_w["n"] >= min_n].set_index(UNIT + ["k"])["ppm"].unstack("k")
+    out = pd.DataFrame(index=w.index)
+    start = offset - 1
+    for h in horizons:
+        end = start - h
+        if start in w.columns and end in w.columns and end >= 0:
+            out[f"f{h}"] = w[end] / w[start] - 1
+        else:
+            out[f"f{h}"] = np.nan
+    return out
+
+
+def _within_gu_pct(df: pd.DataFrame, col: str) -> pd.Series:
+    return df.groupby("sgg_cd", observed=True)[col].rank(pct=True)
+
+
+def evaluate(panel: pd.DataFrame, signals: list[str], horizons: list[int], min_gu_units: int = 10) -> pd.DataFrame:
+    """기준 시점·기준·기간별 구 안 순위 상관과 5분위 차이.
+
+    반환: [signal, h, t, n, rho, rho_all, q5, q1, spread]
+      rho: 구 안 백분위 순위끼리의 상관 (구마다 비교 단위 min_gu_units개 이상인 구만)
+      rho_all: 서울 전체 순위 상관 (참고)
+      q5·q1: 구 안 기준값 상위·하위 20% 단위의 이후 변화 중위값, spread = q5 − q1
+    """
+    rows = []
+    for t, s, h in product(sorted(panel["t"].unique()), signals, horizons):
+        f = f"f{h}"
+        d = panel[(panel["t"] == t)][["sgg_cd", s, f]].dropna()
+        if d.empty:
+            continue
+        cnt = d.groupby("sgg_cd", observed=True)[s].transform("size")
+        d = d[cnt >= min_gu_units]
+        if len(d) < 30 or d[s].nunique() < 3:
+            continue
+        ps, pf = _within_gu_pct(d, s), _within_gu_pct(d, f)
+        q = np.ceil(ps * 5).clip(1, 5)
+        q5, q1 = d.loc[q == 5, f].median(), d.loc[q == 1, f].median()
+        rows.append({
+            "signal": s, "h": h, "t": pd.Timestamp(t), "n": len(d),
+            "rho": float(np.corrcoef(ps, pf)[0, 1]),
+            "rho_all": float(d[s].rank().corr(d[f].rank())),
+            "q5": float(q5), "q1": float(q1), "spread": float(q5 - q1),
+        })
+    return pd.DataFrame(rows)
+
+
+def summarize(res: pd.DataFrame) -> pd.DataFrame:
+    """기준·기간별 요약: 시점 수, 상관 평균, 양(+)인 시점 수, 5분위 차이 평균·양인 시점 수, 판정."""
+    g = res.groupby(["signal", "h"])
+    out = g.agg(
+        dates=("t", "size"), n_avg=("n", "mean"), rho_mean=("rho", "mean"),
+        rho_pos=("rho", lambda x: int((x > 0).sum())), spread_mean=("spread", "mean"),
+        spread_pos=("spread", lambda x: int((x > 0).sum())), rho_min=("rho", "min"), rho_max=("rho", "max"),
+    ).reset_index()
+    out["verdict"] = out.apply(_verdict, axis=1)
+    return out
+
+
+def robustness(panel: pd.DataFrame, signals: list[str], h: int = 1) -> dict[str, pd.DataFrame]:
+    """표본을 바꿔도 방향이 같은지: 거래 많은 단위만, 하락기 한 시점 제외, 신축 제외."""
+    worst = panel.groupby("t")[f"f{h}"].median().idxmin()  # 서울 이후 변화가 가장 나빴던 시점 (2021-12 → 2022~2023 하락)
+    variants = {
+        "기본": panel,
+        "거래 10건 이상": panel[panel["n"] >= 10],
+        f"{pd.Timestamp(worst).year} 시점 제외": panel[panel["t"] != worst],
+        "준공 5년 미만 제외": panel[panel["age"] >= 5],
+    }
+    return {name: summarize(evaluate(p, signals, [h])) for name, p in variants.items()}
+
+
+def _verdict(r) -> str:
+    """방향 판정. 모든 시점에서 부호가 같고 평균 상관 |ρ| ≥ 0.05면 '높을수록' / '낮을수록', 아니면 '일정하지 않음'."""
+    if r["dates"] < 3:
+        return "판단 보류"
+    if r["rho_pos"] == r["dates"] and r["rho_mean"] >= 0.05:
+        return "높을수록"
+    if r["rho_pos"] == 0 and r["rho_mean"] <= -0.05:
+        return "낮을수록"
+    return "일정하지 않음"
+
+
+def run(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Timestamp, cfg: dict, offsets: list[int], horizons: list[int]):
+    """백테스트 전체. 반환: (panel 단위×시점 표, 시점별 결과, 요약)."""
+    trades_f = apply_filters(trades, cfg)
+    hcfg = cfg.get("history", {})
+    wins = hist_windows(as_of, cfg["window_months"], int(hcfg.get("max_years", 10)))
+    unit_w = window_table(trades_f, wins, UNIT)
+    gu_w = window_table(trades_f, wins, ["sgg_cd"])
+    info = complex_info(trades)
+    _, j_unit = jeonse_history(rents, trades, trades_f, wins, cfg.get("jeonse", {}), int(cfg["sample"]["min_jeonse_n"]))
+    min_n = int(cfg["sample"]["min_cagr_n"])
+    parts = []
+    for off in offsets:
+        sig = signals_at(off, as_of, unit_w, gu_w, j_unit, trades_f, info, cfg)
+        fwd = forward_changes(unit_w, off, horizons, min_n)
+        parts.append(sig.merge(fwd.reset_index(), on=UNIT, how="inner"))
+    panel = pd.concat(parts, ignore_index=True)
+    res = evaluate(panel, list(SIGNALS), horizons)
+    return panel, res, summarize(res)

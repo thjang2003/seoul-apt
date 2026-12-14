@@ -8,7 +8,8 @@ export function Footer({ meta }: { meta: Meta }) {
       <div className="wrap">
         <p>
           과거 가격 변화는 앞으로의 수익을 보장하지 않습니다. 이 화면은 공개된 실거래 자료를 정리한 정보이며, 특정 단지나
-          매물의 매수를 권하지 않습니다.
+          매물의 매수를 권하지 않습니다. "내 기준 점수"는 내가 고른 기준과 가중치로 지금 후보 안에서 매긴 상대 순위이며 미래
+          가격을 예측하지 않습니다.
         </p>
         <p>
           자료: {sources.map((s) => `${s.name}(${s.provider} ${s.id})`).join(', ')} · 계약 {meta.data_range.from}~

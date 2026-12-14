@@ -84,9 +84,24 @@ describe('저장된 입력값 검사', () => {
     expect(s.gus).toEqual(['11110']);
     expect(s.cash).toBe(0);
     expect(s.loan).toBe(2);
-    expect(s.sort).toBe('fit');
+    expect(s.sort).toBe('score');
     expect(s.hideLow).toBe(false);
     expect(s.yearFrom).toBe(1990);
     expect(s.yearTo).toBeNull();
+    expect(s.mode).toBe('budget');
+    expect(s.pmin).toBeNull();
+    expect(s.crit).toEqual({});
+  });
+  it('가격대와 내 기준 설정', () => {
+    const s = sanitize({
+      mode: 'price',
+      pmin: 60000,
+      pmax: -1,
+      crit: { chg: { w: 3, dir: 'low', p: 2 }, age: { w: 7, dir: 'up' }, 'bad key': { w: 1 }, n: 'x' },
+    })!;
+    expect(s.mode).toBe('price');
+    expect(s.pmin).toBe(60000);
+    expect(s.pmax).toBeNull();
+    expect(s.crit).toEqual({ chg: { w: 3, dir: 'low', p: 2 }, age: { w: 3 } });
   });
 });

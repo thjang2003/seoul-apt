@@ -1,10 +1,13 @@
-// "조건에 맞는 단지" 목록. 단위는 단지 × 전용면적 그룹.
+// "조건에 맞는 단지" 목록. 단위는 단지 × 전용면적 그룹. 기본 정렬은 내 기준 점수(후보 안의 상대 순위).
 import { useMemo } from 'react';
 import { area, dot, eok, pct } from '../lib/format';
 import type { Afford, Match, SortKey } from '../lib/recommend';
 import { aptHash } from '../lib/route';
+import type { CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
-import type { Meta, Unit } from '../lib/types';
+import type { Backtest, Meta, Unit } from '../lib/types';
+import { CriteriaPanel } from './CriteriaPanel';
+import { rangeText } from './Home';
 
 interface Props {
   meta: Meta;
@@ -16,10 +19,14 @@ interface Props {
   shown: number;
   more: () => void;
   pending: string[];
+  set: CritSettings;
+  bt: Backtest | null;
 }
 
-function Row({ m, label, rent }: { m: Match; label: string; rent: boolean }) {
+function Row({ m, label, rent, price, p }: { m: Match; label: string; rent: boolean; price: boolean; p: number }) {
   const u = m.u;
+  const chg = p === 1 ? u.c1 : p === 2 ? u.c2 : u.c3;
+  const bar = m.score != null ? m.score / 100 : !price && m.fit != null ? m.fit : null;
   return (
     <li>
       <a className="row" href={'#' + aptHash(u.gu, u.id, u.g)}>
@@ -31,39 +38,52 @@ function Row({ m, label, rent }: { m: Match; label: string; rent: boolean }) {
           <span>
             {u.guName} {u.dong} · {label} {area(u.amin, u.amax)} · {u.b ? `${u.b}년` : '준공 미상'}
           </span>
-          <span className="fit">예산의 {Math.round(m.fit * 100)}%</span>
+          {m.score != null && <span className="fit">내 기준 {Math.round(m.score)}점</span>}
         </div>
         <div className="r3">
           <span>
-            최근 12개월 {u.n}건 · 5년 {pct(u.c5)} · 10년 {pct(u.c10)}
+            최근 12개월 {u.n}건 · {p}년 {pct(chg, 0)}
             {rent && u.jr != null ? ` · 전세가율 ${pct(u.jr, 0, false)}` : ''}
+            {!price && m.fit != null ? ` · 예산의 ${Math.round(m.fit * 100)}%` : ''}
           </span>
           {u.lo && <span className="badge">표본 적음</span>}
         </div>
-        <div className="fitbar" aria-hidden="true">
-          <i style={{ width: `${Math.min(100, m.fit * 100)}%` }} />
-        </div>
+        {bar != null && (
+          <div className="fitbar" aria-hidden="true">
+            <i style={{ width: `${Math.min(100, Math.max(1, bar * 100))}%` }} />
+          </div>
+        )}
       </a>
     </li>
   );
 }
 
-export function ListPage({ meta, inp, update, afford, filtered, matches, shown, more, pending }: Props) {
+export function ListPage({ meta, inp, update, afford, filtered, matches, shown, more, pending, set, bt }: Props) {
+  const price = inp.mode === 'price';
   const nComplex = useMemo(() => new Set(matches.map((m) => m.u.id)).size, [matches]);
   const labels = useMemo(() => new Map(meta.area_groups.map((a) => [a.key, a.label])), [meta]);
   const guNames = inp.gus.map((c) => meta.regions.find((r) => r.code === c)?.name ?? c);
   const cheapest = useMemo(
-    () => (matches.length ? null : filtered.reduce<Unit | null>((a, u) => (a == null || u.med < a.med ? u : a), null)),
-    [matches, filtered],
+    () => (matches.length || price ? null : filtered.reduce<Unit | null>((a, u) => (a == null || u.med < a.med ? u : a), null)),
+    [matches, filtered, price],
   );
+  const active = meta.score.criteria.filter((c) => set[c.key].w > 0).length;
+  const p = set.chg?.p ?? 3;
   const [w0, w1] = meta.windows.recent;
   const sorts: [SortKey, string, boolean][] = [
-    ['fit', '예산에 가까운 순', true],
+    ['score', active ? '내 기준 점수 높은 순' : '내 기준 점수 (기준을 고르세요)', active > 0],
+    ['fit', price ? '가격 높은 순' : '예산에 가까운 순', true],
     ['c5', '5년 연평균 상승률 높은 순', true],
     ['c10', '10년 연평균 상승률 높은 순', true],
     ['n', '최근 거래 많은 순', true],
     ['jr', meta.rent_available ? '전세가율 높은 순' : '전세가율 순 (전월세 수집 후)', meta.rent_available],
   ];
+
+  const title = pending.length
+    ? '단지 자료를 불러오는 중…'
+    : price
+      ? `가격대 안의 단지 ${nComplex}곳`
+      : `예산 안에 드는 단지 ${nComplex}곳`;
 
   return (
     <main>
@@ -72,10 +92,12 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
           <a className="back" href="#">
             ← 조건 바꾸기
           </a>
-          <h1>{pending.length ? '단지 자료를 불러오는 중…' : `예산 안에 드는 단지 ${nComplex}곳`}</h1>
+          <h1>{title}</h1>
           <p className="sub">
-            {guNames.length ? guNames.join('·') : '지역 미선택'} · 면적 그룹으로 나누면 {matches.length}개 · 매수 가능 최대{' '}
-            {eok(afford.small)} (85㎡ 초과 {eok(afford.large)})
+            {guNames.length ? guNames.join('·') : '지역 미선택'} · 면적 그룹으로 나누면 {matches.length}개 ·{' '}
+            {price
+              ? `가격대 ${rangeText(inp.pmin, inp.pmax)}`
+              : `매수 가능 최대 ${eok(afford.small)} (85㎡ 초과 ${eok(afford.large)})`}
           </p>
         </div>
       </header>
@@ -98,11 +120,14 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
               표본 적음 숨기기
             </label>
           </div>
+          <CriteriaPanel meta={meta} set={set} saved={inp.crit} bt={bt} onChange={(crit) => update({ crit })} nCand={matches.length} />
           <p className="note basis">
-            최근 12개월({dot(w0)}~{dot(w1)}) 중위 거래가가 매수 가능 가격 이하인 단지·면적입니다. 해제·직거래는 빼고 계산했고,
-            상승률은 ㎡당 중위가의 연평균입니다. 표본 적음은 최근 12개월 거래 {String(meta.rules.low_sample_n)}건 미만입니다.
+            최근 12개월({dot(w0)}~{dot(w1)}) 중위 거래가가 {price ? '입력한 가격대 안' : '매수 가능 가격 이하'}인 단지·면적입니다.
+            해제·직거래는 빼고 계산했고, 상승률은 ㎡당 중위가 기준입니다. 표본 적음은 최근 12개월 거래{' '}
+            {String(meta.rules.low_sample_n)}건 미만입니다.
             {meta.rent_available &&
-              ` 전세가율은 같은 전용면적끼리 비교한 최근 12개월 ${meta.rules.jeonse_exclude_renewal === true ? '신규 ' : ''}전세 보증금 중위 ÷ 매매 중위가입니다.`}
+              ` 전세가율은 같은 전용면적끼리 비교한 최근 12개월 ${meta.rules.jeonse_exclude_renewal === true ? '신규 ' : ''}전세 보증금 중위 ÷ 매매 중위가입니다.`}{' '}
+            "내 기준 점수"는 이 후보들 안의 상대 순위이며 좋고 나쁨이나 앞으로의 가격을 뜻하지 않습니다.
           </p>
         </div>
       </section>
@@ -113,7 +138,14 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
             <>
               <ul className="rows">
                 {matches.slice(0, shown).map((m) => (
-                  <Row key={m.u.id + '|' + m.u.g} m={m} label={labels.get(m.u.g) ?? `${m.u.g}형`} rent={meta.rent_available} />
+                  <Row
+                    key={m.u.id + '|' + m.u.g}
+                    m={m}
+                    label={labels.get(m.u.g) ?? `${m.u.g}형`}
+                    rent={meta.rent_available}
+                    price={price}
+                    p={p}
+                  />
                 ))}
               </ul>
               {shown < matches.length && (
@@ -125,8 +157,10 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
           ) : (
             !pending.length && (
               <div className="empty">
-                <h2>예산 안에 드는 단지가 없습니다</h2>
-                {cheapest ? (
+                <h2>{price ? '가격대 안에 드는 단지가 없습니다' : '예산 안에 드는 단지가 없습니다'}</h2>
+                {price ? (
+                  <p>고른 지역과 필터에서 최근 12개월 중위가가 이 가격대에 드는 단지가 없습니다. 가격대나 지역을 넓혀 보세요.</p>
+                ) : cheapest ? (
                   <p>
                     고른 조건에서 최근 12개월 중위가가 가장 낮은 곳은 {cheapest.guName} {cheapest.nm}{' '}
                     {labels.get(cheapest.g) ?? cheapest.g}, {eok(cheapest.med)}입니다. 지역을 늘리거나 면적·준공연도 필터를

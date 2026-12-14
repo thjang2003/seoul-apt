@@ -1,0 +1,82 @@
+# 내 기준 점수 기본값 — 2차 기획 1단계 (CLAUDE.md 11-4, 2026-12-14)
+#
+# 점수 = 후보(입력한 지역·가격대 또는 예산 안의 단지) 안에서 기준별 백분위(0~100)를 가중치로 평균한 값.
+#   - 방향 high: 값이 클수록 백분위가 높다 / low: 값이 작을수록 높다
+#   - 값이 없는 기준은 50(가운데)으로 본다
+#   - 가중치: 0 안 봄 / 1 조금 / 2 보통 / 3 중요. 사용자가 앱에서 바꾸고, 브라우저에 저장된다
+# 점수는 후보 안의 상대 순위이며 미래 가격을 예측하지 않는다(화면에 적는다).
+#
+# 기본 방향을 정한 근거 (basis)
+#   - backtest: 과거 자료 검증(docs/backtest.md)에서 6개 시점 모두 같은 방향이었던 기준 → 그 방향
+#   - convention: 검증 결과가 일정하지 않은 기준 → 흔히 쓰는 방향. 앱에서 검증 결과를 함께 보여 준다
+# 기본 가중치는 모두 보통(2). 사용자가 고른다.
+
+weight_labels: ["안 봄", "조금", "보통", "중요"]
+missing_percentile: 50
+
+criteria:
+  - key: age
+    name: 연식
+    field: b                 # 목록 b(건축년도) → 경과 연수 = 기준일 연도 − b
+    dir: low                 # 새것일수록
+    weight: 2
+    basis: convention
+    signal: age              # docs/backtest.md 의 기준 key
+    labels: {high: 오래될수록, low: 새것일수록}
+
+  - key: n
+    name: 최근 거래량
+    field: n                 # 최근 12개월 거래 수
+    dir: high                # 거래가 많을수록 (사고팔기 쉬움, 가격 자료도 촘촘함)
+    weight: 2
+    basis: convention
+    signal: n
+    labels: {high: 많을수록, low: 적을수록}
+
+  - key: chg
+    name: 상승률
+    periods: [1, 2, 3]       # 1·2·3년 누적 (목록 c1·c2·c3)
+    period: 3
+    dir: low                 # 덜 오를수록 — 검증: 2·3년 상승률이 낮았던 단지가 이듬해 같은 구 안에서 더 오름 (6개 시점 모두)
+    weight: 2
+    basis: backtest
+    signal: c{p}
+    labels: {high: 많이 오를수록, low: 덜 오를수록}
+
+  - key: dd
+    name: 전고점 대비
+    field: dd                # 4개 분기 이동 중위가 ÷ 전고점 − 1
+    dir: low                 # 전고점보다 많이 낮을수록 — 검증 결과는 일정하지 않음(평균은 이 방향)
+    weight: 2
+    basis: convention
+    signal: dd
+    labels: {high: 전고점에 가까울수록, low: 전고점보다 낮을수록}
+
+  - key: jr
+    name: 전세가율
+    field: jr
+    dir: high                # 높을수록 — 매매가를 받쳐 주는 전세 비중 (CLAUDE.md 11-6)
+    weight: 2
+    basis: convention
+    signal: jr
+    labels: {high: 높을수록, low: 낮을수록}
+
+  - key: jg
+    name: 전세가율 변화
+    periods: [5, 10]         # 현재 전세가율 − 직전 5·10년 평균 (목록 jr − j5, jr − j10)
+    period: 5
+    dir: high                # 과거 평균보다 높아졌을수록 — 검증: 6개 시점 모두 이 방향 (직전 5년 평균 기준)
+    weight: 2
+    basis: backtest
+    signal: jg
+    labels: {high: 과거보다 높아졌을수록, low: 과거보다 낮아졌을수록}
+
+  - key: rg
+    name: 구 대비 가격 수준 변화
+    periods: [5, 10]         # 구 대비 상대 위치 ÷ 직전 5·10년 평균 − 1 (목록 rn ÷ r5, rn ÷ r10)
+    period: 5
+    dir: low                 # 과거보다 낮아졌을수록 — 검증: 6개 시점 모두 이 방향 (직전 5년 평균 기준)
+    weight: 2
+    basis: backtest
+    signal: rg
+    labels: {high: 과거보다 높아졌을수록, low: 과거보다 낮아졌을수록}

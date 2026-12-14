@@ -58,7 +58,10 @@ export interface Region {
   units: number;
 }
 
-/** 구·서울 비교 지표 (㎡당 중위가와 연평균 상승률) */
+/**
+ * 구·서울 비교 지표. ppm은 그 기간 모든 거래의 ㎡당 중위가(수준),
+ * c1~c3(누적)·c5·c10(연평균)은 같은 단지끼리 비교한 상승 배수의 중위값으로 계산한 변화.
+ */
 export interface CompareStats {
   n: number;
   ppm: number | null;
@@ -66,8 +69,51 @@ export interface CompareStats {
   ppm5: number | null;
   n10: number;
   ppm10: number | null;
+  c1: number | null;
+  c2: number | null;
+  c3: number | null;
   c5: number | null;
   c10: number | null;
+  /** [k, g_k, 비교 단위 수]: 같은 단지 기준 상승 배수 (k년 전 창 → 최근 창). k=0은 1 */
+  ix: [number, number | null, number][];
+}
+
+export type Dir = 'high' | 'low';
+
+/** 내 기준 점수의 기준 하나 (config/score.yaml) */
+export interface Criterion {
+  key: string;
+  name: string;
+  field?: string;
+  periods?: number[];
+  period?: number;
+  dir: Dir;
+  weight: number;
+  basis: 'backtest' | 'convention';
+  signal: string;
+  labels: Record<Dir, string>;
+}
+
+export interface ScoreConfig {
+  weight_labels: string[];
+  missing_percentile: number;
+  criteria: Criterion[];
+}
+
+/** 점수 기준 검증 요약 (scripts/backtest_signals_v1.py → backtest.json) */
+export interface BacktestStat {
+  dates: number;
+  rho: number;
+  pos: number;
+  spread: number;
+  spos: number;
+  verdict: string;
+}
+
+export interface Backtest {
+  as_of: string;
+  dates: string[];
+  signals: Record<string, { name: string; desc: string; h1?: BacktestStat; h2?: BacktestStat }>;
 }
 
 export interface Source {
@@ -81,6 +127,10 @@ export interface Meta {
   as_of: string;
   data_range: { from: string; to: string };
   windows: { recent: [string, string]; y5: [string, string]; y10: [string, string] };
+  /** 과거 비교 창 [k, 시작일, 끝일]: 최근 12개월 창을 k년 앞으로 옮긴 기간 */
+  hwin: [number, string, string][];
+  history: { max_years: number; short_change_years: number[]; min_years_5: number; min_years_10: number; min_index_units: number };
+  score: ScoreConfig;
   last_q: number;
   rules: Record<string, number | boolean>;
   counts: Record<string, number>;
@@ -107,6 +157,17 @@ export interface ListUnit {
   c10: number | null;
   dd: number | null;
   jr: number | null;
+  /** 1·2·3년 누적 변화 (㎡당 중위가) */
+  c1: number | null;
+  c2: number | null;
+  c3: number | null;
+  /** 구 대비 상대 위치: 현재, 직전 5년·10년 평균 */
+  rn: number | null;
+  r5: number | null;
+  r10: number | null;
+  /** 전세가율 직전 5년·10년 평균 */
+  j5: number | null;
+  j10: number | null;
   amin: number;
   amax: number;
   lo: boolean;
@@ -127,8 +188,11 @@ export interface ListFile {
   units: ListUnit[];
 }
 
-/** [중위가, 거래 수, ㎡당 중위가] */
-export type PeriodStat = [number | null, number, number | null];
+/** [k, 중위가, 거래 수, ㎡당 중위가]: 창 k (0 = 최근 12개월, k = k년 전 같은 12개월) */
+export type WindowStat = [number, number | null, number, number | null];
+
+/** [k, 전세가율, 짝지은 매매 수, 짝지은 전세 수] */
+export type JeonseYear = [number, number | null, number | null, number | null];
 
 /** [계약일, 층, 금액, 전용면적, 유형("중"|"직"|"")] */
 export type Trade = [string, number | null, number, number, string];
@@ -139,15 +203,16 @@ export type JeonseRow = [number, number, number, number, number, number];
 export interface DetailUnit {
   jibun: string | null;
   road: string | null;
-  pr: PeriodStat;
-  p5: PeriodStat;
-  p10: PeriodStat;
+  /** 창 k별 중위가 (거래가 있는 창만) */
+  w: WindowStat[];
   peak: [number, number] | null;
   now: number | null;
   /** 최근 12개월 신규 전세 거래 수 (이 단지·면적 그룹 전체) */
   jn: number | null;
   /** 같은 전용면적끼리 짝지은 전세가율 표 */
   jt: JeonseRow[];
+  /** 창 k별 전세가율 (같은 면적끼리) */
+  jy: JeonseYear[];
   q: [number, number, number][];
   y: [number, number, number][];
   tr: Trade[];

@@ -7,7 +7,8 @@ import pandas as pd
 import pytest
 
 from data_pipeline.metrics import (
-    apply_filters, area_bucket, attach_rent_ids, compute_units, make_windows, quarter_index, quarter_label,
+    apply_filters, area_bucket, attach_rent_ids, compute_units, hist_windows, make_windows, quarter_index,
+    quarter_label, tag_windows,
 )
 
 AS_OF = pd.Timestamp("2026-12-14")
@@ -16,6 +17,7 @@ CFG = {
     "filters": {"exclude_cancelled": True, "include_direct": False, "exclude_land_lease": True},
     "sample": {"low_sample_n": 3, "min_cagr_n": 3, "min_rolling_n": 3, "min_jeonse_n": 3},
     "jeonse": {"exclude_renewal": True},
+    "history": {"max_years": 10, "short_change_years": [1, 2, 3], "min_years_5": 3, "min_years_10": 5, "min_index_units": 1},
     "recent_trades_limit": 5,
 }
 
@@ -184,6 +186,85 @@ def test_jeonse_ratio_weights_areas_by_sales():
     assert c["jn"] == 6
     assert math.isclose(c["jr"], (0.9 * 1 + 0.5 * 3) / 4)
     assert res["jeonse_area"]["ab"].tolist() == [20.0, 35.0]
+
+
+def _in_window(k: int) -> str:
+    """k년 전 창 안의 날짜 (창 끝에서 3개월 앞)."""
+    return (AS_OF - pd.DateOffset(years=k) - pd.DateOffset(months=3)).strftime("%Y-%m-%d")
+
+
+def test_history_windows_boundaries():
+    wins = hist_windows(AS_OF, 12, 10)
+    assert dict(wins)[0] == (pd.Timestamp("2025-12-14"), pd.Timestamp("2026-12-14"))
+    assert dict(wins)[10] == (pd.Timestamp("2015-12-14"), pd.Timestamp("2016-12-14"))
+    rows = [trade(date=d) for d in ("2026-12-14", "2025-12-15", "2025-12-14", "2016-12-15", "2015-12-14")]
+    t = tag_windows(frame(rows), wins)
+    assert sorted(t["k"].tolist()) == [0, 0, 1, 9]       # 2015-12-14는 10년 전 창의 시작(미포함)이라 빠진다
+
+
+def test_short_term_changes():
+    res = compute_units(frame(base_rows()), None, AS_OF, CFG)
+    a = res["units"].set_index(["apt_id", "area_group"]).loc[("A-1", "84")]
+    assert math.isclose(a["ch3"], 110_000 / 150_000 - 1)  # 3년 전 창(2022-12-15~2023-12-14) 중위 150,000
+    assert pd.isna(a["ch1"]) and pd.isna(a["ch2"])         # 1·2년 전 창에는 거래가 없다
+
+
+@pytest.mark.parametrize("past_years,avg10", [(3, None), (5, 0.6)])
+def test_relative_position_vs_gu(past_years, avg10):
+    # 같은 구에 A(창마다 3건), B·C(창마다 4건): 최근 창 구 ㎡당 중위가는 2,000 (11건 중 6번째)
+    # B·C는 가격이 그대로라 구 가운데 단지의 상승 배수는 1 → 과거 창 구 기준값도 2,000
+    # 최근 창 A 1,000 / 2,000 → 0.5, 과거 창 A 1,200 / 2,000 → 0.6
+    rows = []
+    for k in range(past_years + 1):
+        a_ppm = 1_000 if k == 0 else 1_200
+        rows += [trade(apt="A-1", date=_in_window(k), price=a_ppm * 50, area=50.0, group="49") for _ in range(3)]
+        rows += [trade(apt=apt, date=_in_window(k), price=2_000 * 50, area=50.0, group="49") for apt in ("B-1", "C-1") for _ in range(4)]
+    res = compute_units(frame(rows), None, AS_OF, CFG)
+    a = res["units"].set_index(["apt_id", "area_group"]).loc[("A-1", "49")]
+    assert math.isclose(a["rel_now"], 0.5) and math.isclose(a["rel_avg5"], 0.6)
+    if avg10 is None:
+        assert pd.isna(a["rel_avg10"])                     # 과거 창 3개 < 10년 평균 최소 5개
+    else:
+        assert math.isclose(a["rel_avg10"], avg10)
+
+
+def test_gu_change_ignores_trade_mix():
+    # 세 단지 모두 1년 새 10% 올랐지만, 비싼 H 단지 거래가 10건 → 3건으로 줄고 싼 L 단지 거래가 3건 → 10건으로 늘었다
+    # 전체 거래 ㎡당 중위가는 3,000 → 1,100 (−63%)으로 내려가지만, 같은 단지끼리 비교하면 +10%
+    rows = []
+    for apt, ppm, n_past, n_now in (("L-1", 1_000, 3, 10), ("M-1", 1_500, 3, 3), ("H-1", 3_000, 10, 3)):
+        rows += [trade(apt=apt, date=_in_window(1), price=ppm * 50, area=50.0, group="49") for _ in range(n_past)]
+        rows += [trade(apt=apt, date=_in_window(0), price=round(ppm * 1.1) * 50, area=50.0, group="49") for _ in range(n_now)]
+    res = compute_units(frame(rows), None, AS_OF, CFG)
+    assert math.isclose(res["seoul"]["ppm_recent"], 1_100)          # 수준(전체 거래 중위가)은 그대로 보여 준다
+    assert math.isclose(res["seoul"]["ch1"], 0.1)
+    assert math.isclose(res["gu"].loc["11680", "ch1"], 0.1)
+    ix = res["seoul_ix"].set_index("k")
+    assert math.isclose(ix.loc[1, "g"], 1.1) and ix.loc[1, "units"] == 3 and pd.isna(ix.loc[2, "g"])
+
+
+def test_same_complex_index_needs_enough_units():
+    rows = []
+    for k in (0, 1):
+        rows += [trade(apt="A-1", date=_in_window(k), price=100_000 if k == 0 else 80_000) for _ in range(3)]
+    cfg = {**CFG, "history": {**CFG["history"], "min_index_units": 2}}
+    res = compute_units(frame(rows), None, AS_OF, cfg)
+    assert pd.isna(res["seoul"]["ch1"])                              # 비교한 단지가 1개 < 2개
+    res = compute_units(frame(rows), None, AS_OF, CFG)
+    assert math.isclose(res["seoul"]["ch1"], 0.25)
+
+
+def test_jeonse_ratio_past_average():
+    # 매매: 0~3년 전 창마다 3건 100,000 (84㎡). 전세: 최근 창 60,000 3건, 1~3년 전 창 50,000 3건
+    rows, rents = [], []
+    for k in range(4):
+        rows += [trade(date=_in_window(k), price=100_000) for _ in range(3)]
+        rents += [rent(apt_seq="A-1", deposit=60_000 if k == 0 else 50_000, date=_in_window(k)) for _ in range(3)]
+    res = compute_units(frame(rows), pd.DataFrame(rents), AS_OF, CFG)
+    a = res["units"].set_index(["apt_id", "area_group"]).loc[("A-1", "84")]
+    assert math.isclose(a["jr"], 0.6) and math.isclose(a["jr_avg5"], 0.5)
+    assert pd.isna(a["jr_avg10"])                          # 과거 창 3개 < 10년 평균 최소 5개
+    assert sorted(res["jeonse_hist"]["k"].tolist()) == [0, 1, 2, 3]
 
 
 @pytest.mark.parametrize("include_direct,expected", [(False, 110_000), (True, 105_000)])

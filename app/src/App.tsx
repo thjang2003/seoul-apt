@@ -4,11 +4,12 @@ import { DetailPage } from './components/DetailPage';
 import { Footer } from './components/Footer';
 import { Home } from './components/Home';
 import { ListPage } from './components/ListPage';
-import { loadList, loadMeta } from './lib/data';
-import { affordability, filterUnits, matchUnits, sortMatches } from './lib/recommend';
+import { loadBacktest, loadList, loadMeta } from './lib/data';
+import { affordability, filterUnits, matchRange, matchUnits, sortMatches, withScores } from './lib/recommend';
 import { parseHash, type Route } from './lib/route';
+import { scoreUnits, settingsFor } from './lib/score';
 import { SAMPLE, loadInputs, saveInputs, type Inputs } from './lib/storage';
-import type { ListFile, Meta, Unit } from './lib/types';
+import type { Backtest, ListFile, Meta, Unit } from './lib/types';
 
 const PAGE = 30;
 
@@ -25,6 +26,7 @@ function unitsOf(f: ListFile): Unit[] {
 export default function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [metaErr, setMetaErr] = useState<string | null>(null);
+  const [bt, setBt] = useState<Backtest | null>(null);
   const [route, setRoute] = useState<Route>(() => parseHash(location.hash));
   const [saved] = useState(loadInputs);
   const [inp, setInp] = useState<Inputs>(saved ?? SAMPLE);
@@ -37,6 +39,8 @@ export default function App() {
 
   useEffect(() => {
     loadMeta().then(setMeta, (e: unknown) => setMetaErr(String(e)));
+    // 검증 요약은 기준 옆 한 줄 설명에만 쓴다. 못 받아도 점수는 계산한다
+    loadBacktest().then(setBt, () => setBt(null));
   }, []);
 
   // 목록 → 상세 → 목록으로 돌아오면 보던 위치로 되돌린다
@@ -79,7 +83,8 @@ export default function App() {
 
   const update = (p: Partial<Inputs>) => {
     setInp((o) => ({ ...o, ...p }));
-    setSample(false);
+    // 찾기 방식만 바꾸면 예시 입력값 표시는 그대로 둔다
+    if (!(Object.keys(p).length === 1 && 'mode' in p)) setSample(false);
     setShown(PAGE);
     listY.current = 0;
   };
@@ -88,10 +93,18 @@ export default function App() {
   const afford = useMemo(() => (meta ? affordability(budget, meta.costs) : null), [meta, budget]);
   const selUnits = useMemo(() => inp.gus.flatMap((c) => (files[c] ? unitsOf(files[c]) : [])), [inp.gus, files]);
   const filtered = useMemo(() => filterUnits(selUnits, inp), [selUnits, inp]);
-  const matches = useMemo(
-    () => (meta && afford ? sortMatches(matchUnits(filtered, afford, meta.costs), inp.sort) : []),
-    [filtered, afford, meta, inp.sort],
+  const set = useMemo(() => (meta ? settingsFor(meta.score, inp.crit) : null), [meta, inp.crit]);
+  const year = meta ? Number(meta.as_of.slice(0, 4)) : 0;
+  // 후보: 가격대로 찾기는 입력한 가격대, 내 조건으로 찾기는 매수 가능 가격 이하. 점수는 후보 안에서 매긴다
+  const cands = useMemo(() => {
+    if (!meta || !afford) return [];
+    return inp.mode === 'price' ? matchRange(filtered, inp.pmin, inp.pmax) : matchUnits(filtered, afford, meta.costs);
+  }, [meta, afford, filtered, inp.mode, inp.pmin, inp.pmax]);
+  const scored = useMemo(
+    () => (meta && set ? withScores(cands, scoreUnits(cands.map((m) => m.u), meta.score, set, year)) : cands),
+    [cands, meta, set, year],
   );
+  const matches = useMemo(() => sortMatches(scored, inp.sort), [scored, inp.sort]);
   const pending = inp.gus.filter((c) => !files[c] && !errs[c]);
   const failed = inp.gus.filter((c) => errs[c]);
 
@@ -105,7 +118,7 @@ export default function App() {
       </header>
     );
   }
-  if (!meta || !afford) {
+  if (!meta || !afford || !set) {
     return (
       <header className="band top">
         <div className="wrap">
@@ -129,11 +142,14 @@ export default function App() {
         shown={shown}
         more={() => setShown((s) => s + PAGE)}
         pending={pending}
+        set={set}
+        bt={bt}
       />
     );
   } else if (route.name === 'apt') {
     const f = files[route.gu];
     const unit = f ? (unitsOf(f).find((u) => u.id === route.id && u.g === route.g) ?? null) : undefined;
+    const mi = unit ? matches.findIndex((m) => m.u === unit) : -1;
     page = (
       <DetailPage
         key={`${route.gu}|${route.id}|${route.g}`}
@@ -143,7 +159,11 @@ export default function App() {
         g={route.g}
         unit={unit}
         listErr={errs[route.gu]}
-        budget={budget}
+        inp={inp}
+        match={mi >= 0 ? matches[mi] : null}
+        rank={mi >= 0 ? 1 + matches.filter((m) => m.score != null && m.score > (matches[mi].score ?? -1)).length : 0}
+        total={matches.length}
+        set={set}
       />
     );
   } else {

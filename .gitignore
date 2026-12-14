@@ -20,6 +20,7 @@ __pycache__/
 # Node / 앱 빌드 결과
 node_modules/
 app/dist/
+*.tsbuildinfo
 
 # OS·편집기
 .DS_Store

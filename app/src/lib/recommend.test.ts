@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import meta from '../../public/data/meta.json';
-import { affordability, filterUnits, matchUnits, sortMatches, type Filters } from './recommend';
+import { affordability, filterUnits, matchRange, matchUnits, sortMatches, withScores, type Filters } from './recommend';
 import type { Costs, Unit } from './types';
 
 const costs = meta.costs as unknown as Costs;
@@ -18,6 +18,14 @@ const unit = (p: Partial<Unit>): Unit => ({
   c10: 0.05,
   dd: -0.1,
   jr: null,
+  c1: null,
+  c2: null,
+  c3: null,
+  rn: null,
+  r5: null,
+  r10: null,
+  j5: null,
+  j10: null,
   amin: 84,
   amax: 84,
   lo: false,
@@ -85,5 +93,33 @@ describe('정렬', () => {
   });
   it('거래 많은 순', () => {
     expect(sortMatches(ms, 'n').map((m) => m.u.id)).toEqual(['q', 'p', 'r']);
+  });
+});
+
+describe('가격대로 찾기', () => {
+  const us = [unit({ id: 'lo', med: 59999 }), unit({ id: 'in', med: 60000 }), unit({ id: 'top', med: 90000 }), unit({ id: 'hi', med: 90001 })];
+  it('최소~최대(둘 다 포함)', () => {
+    expect(matchRange(us, 60000, 90000).map((m) => m.u.id)).toEqual(['in', 'top']);
+  });
+  it('비운 쪽은 제한 없음, 최소가 최대보다 크면 없음', () => {
+    expect(matchRange(us, null, 60000).map((m) => m.u.id)).toEqual(['lo', 'in']);
+    expect(matchRange(us, 90000, null).map((m) => m.u.id)).toEqual(['top', 'hi']);
+    expect(matchRange(us, 90000, 60000)).toEqual([]);
+  });
+  it('fit = 중위가 ÷ 최대 가격, 최대 가격이 없으면 null', () => {
+    expect(matchRange(us, null, 90000)[2].fit).toBe(1);
+    expect(matchRange(us, 60000, null)[0].fit).toBeNull();
+  });
+});
+
+describe('점수 정렬', () => {
+  const ms = matchRange([unit({ id: 'a', n: 1 }), unit({ id: 'b', n: 9 }), unit({ id: 'c', n: 5 })], null, null);
+  it('점수 높은 순, 점수 없으면 뒤로', () => {
+    const sc = withScores(ms, [
+      { score: 40, parts: [] },
+      { score: null, parts: [] },
+      { score: 80, parts: [] },
+    ]);
+    expect(sortMatches(sc, 'score').map((m) => m.u.id)).toEqual(['c', 'a', 'b']);
   });
 });

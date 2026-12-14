@@ -1,6 +1,7 @@
-// 가격 추이 선 차트: 분기 또는 연도별 중위 거래가. 거래가 없던 기간은 선을 끊는다.
+// 선 차트: 분기 또는 연도별 값(기본은 중위 거래가). 자료가 없던 기간은 선을 끊는다.
 // 누르거나 끌면(키보드는 ←/→) 그 기간의 값이 차트 위 한 줄에 나온다.
-import { useState, type KeyboardEvent, type PointerEvent } from 'react';
+// 같은 차트로 구 대비 상대 위치·비교 단지와의 가격 비율도 그린다(fmt·refs·read로 표기만 바꾼다).
+import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { eok, qLabel, won } from '../lib/format';
 import { niceRange } from '../lib/scale';
 import { useWidth } from '../lib/useWidth';
@@ -11,18 +12,32 @@ export interface Pt {
   n: number;
 }
 
+/** 가로 기준선 (전고점, 평균 등) */
+export interface RefLine {
+  v: number;
+  label: string;
+}
+
 interface Props {
   pts: Pt[];
   mode: 'q' | 'y';
   k0: number;
   k1: number;
-  peak: number | null;
+  refs?: RefLine[];
   idle: string;
+  /** 축·마지막 값 표기 (기본: 억 단위 가격) */
+  fmt?: (v: number) => string;
+  /** 누른 기간 한 줄 (기본: 중위가와 거래 수) */
+  read?: (p: Pt) => ReactNode;
+  /** 스크린 리더용 설명 (기본: 중위 거래가 차트) */
+  aria?: string;
+  /** 기준선 이름을 차트 안이 아니라 아래 범례로 (선이 기준선 근처를 지나 글자가 겹칠 때) */
+  refKey?: boolean;
 }
 
 export const periodLabel = (k: number, mode: 'q' | 'y') => (mode === 'q' ? qLabel(k) : `${k}년`);
 
-export function PriceChart({ pts, mode, k0, k1, peak, idle }: Props) {
+export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read, aria, refKey = false }: Props) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hi, setHi] = useState<number | null>(null);
   if (!pts.length) return <p className="note">표시할 거래가 없습니다.</p>;
@@ -32,7 +47,7 @@ export function PriceChart({ pts, mode, k0, k1, peak, idle }: Props) {
   const iw = Math.max(10, w - m.l - m.r);
   const ih = H - m.t - m.b;
   const vals = pts.map((p) => p.v);
-  if (peak != null) vals.push(peak);
+  for (const r of refs) vals.push(r.v);
   const rng = niceRange(Math.min(...vals), Math.max(...vals), 4);
   const span = Math.max(1, k1 - k0);
   const x = (k: number) => m.l + ((k - k0) / span) * iw;
@@ -88,9 +103,13 @@ export function PriceChart({ pts, mode, k0, k1, peak, idle }: Props) {
     <div className="chart" ref={ref}>
       <p className="readline" aria-live="polite">
         {h ? (
-          <>
-            <b>{periodLabel(h.k, mode)}</b> 중위 {won(h.v)} · 거래 {h.n}건
-          </>
+          read ? (
+            read(h)
+          ) : (
+            <>
+              <b>{periodLabel(h.k, mode)}</b> 중위 {won(h.v)} · 거래 {h.n}건
+            </>
+          )
         ) : (
           idle
         )}
@@ -101,7 +120,10 @@ export function PriceChart({ pts, mode, k0, k1, peak, idle }: Props) {
           height={H}
           tabIndex={0}
           role="img"
-          aria-label={`${mode === 'q' ? '분기' : '연도'}별 중위 거래가 차트. ${periodLabel(pts[0].k, mode)}부터 ${periodLabel(last.k, mode)}까지. 아래 표로 보기에 같은 값이 있습니다.`}
+          aria-label={
+            aria ??
+            `${mode === 'q' ? '분기' : '연도'}별 중위 거래가 차트. ${periodLabel(pts[0].k, mode)}부터 ${periodLabel(last.k, mode)}까지. 아래 표로 보기에 같은 값이 있습니다.`
+          }
           onPointerMove={pick}
           onPointerDown={pick}
           onPointerLeave={() => setHi(null)}
@@ -116,7 +138,7 @@ export function PriceChart({ pts, mode, k0, k1, peak, idle }: Props) {
           <g className="axis">
             {rng.ticks.map((t) => (
               <text key={t} x={m.l - 8} y={y(t) + 4} textAnchor="end">
-                {eok(t)}
+                {fmt(t)}
               </text>
             ))}
             {years.map((yr) => (
@@ -125,14 +147,16 @@ export function PriceChart({ pts, mode, k0, k1, peak, idle }: Props) {
               </text>
             ))}
           </g>
-          {peak != null && (
-            <g>
-              <line className="ref" x1={m.l} x2={w - m.r} y1={y(peak)} y2={y(peak)} />
-              <text className="reft" x={m.l + 6} y={y(peak) - 6}>
-                전고점 {eok(peak)}
-              </text>
+          {refs.map((r, i) => (
+            <g key={r.label}>
+              <line className={i ? 'ref alt' : 'ref'} x1={m.l} x2={w - m.r} y1={y(r.v)} y2={y(r.v)} />
+              {!refKey && (
+                <text className="reft" x={m.l + 6} y={y(r.v) - 6}>
+                  {r.label}
+                </text>
+              )}
             </g>
-          )}
+          ))}
           {segs
             .filter((s) => s.length > 1)
             .map((s) => (
@@ -147,7 +171,7 @@ export function PriceChart({ pts, mode, k0, k1, peak, idle }: Props) {
           )}
           <circle className="dot now" cx={x(last.k)} cy={y(last.v)} r={5} />
           <text className="lbl" x={lastLabelX} y={lastLabelY} textAnchor="end">
-            {eok(last.v)}
+            {fmt(last.v)}
           </text>
           {h && (
             <g>
@@ -156,6 +180,18 @@ export function PriceChart({ pts, mode, k0, k1, peak, idle }: Props) {
             </g>
           )}
         </svg>
+      )}
+      {refKey && refs.length > 0 && (
+        <p className="refkey">
+          {refs.map((r, i) => (
+            <span key={r.label}>
+              <svg width="24" height="8" aria-hidden="true">
+                <line className={i ? 'ref alt' : 'ref'} x1="0" x2="24" y1="4" y2="4" />
+              </svg>
+              {r.label}
+            </span>
+          ))}
+        </p>
       )}
     </div>
   );

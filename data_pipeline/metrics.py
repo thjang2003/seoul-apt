@@ -9,10 +9,19 @@
 - 집계 대상: 해제 거래 제외, 직거래 제외(표시만), 토지임대부 제외
 - 가격 지표는 모두 중위값
 - 상승률(CAGR): (최근 창 ㎡당 중위가 ÷ 과거 창 ㎡당 중위가)^(1/년수) − 1.
-  두 창 모두 거래가 min_cagr_n 이상일 때만 계산한다. 단지·구·서울 모두 같은 방식이라 서로 비교할 수 있다.
+  두 창 모두 거래가 min_cagr_n 이상일 때만 계산한다.
+- 구·서울 상승률은 같은 단지끼리 비교한다: 두 창에 모두 거래가 min_cagr_n건 이상인 단위마다 상승 배수를 구하고
+  그 중위값("가운데 단지")을 쓴다. 구·서울 전체 거래의 중위가는 어느 지역·단지가 많이 거래됐는지에 따라 흔들린다
+  (예: 2025-10 토지거래허가구역 지정 뒤 고가 지역 거래 비중이 줄어 서울 전체 중위가는 1년 새 내렸지만 같은 단지끼리는 올랐다).
 - 전고점: 분기마다 "그 분기까지 4개 분기(12개월) 이동 중위가"를 구해 그 최댓값. 현재 위치 = 마지막 분기 값 ÷ 최댓값 − 1
 - 전세가율: 같은 단지·같은 전용면적(1㎡ 단위로 내림)끼리 최근 12개월 신규 전세(월세 0) 보증금 중위값 ÷ 매매 중위가.
   서로 다른 면적의 전세가와 매매가는 섞지 않는다. 한 단위에 면적이 여러 개면 면적별 전세가율을 매매 거래 수로 가중평균한다.
+- 과거 창: 최근 12개월 창을 k년(0~history.max_years) 앞으로 옮긴 창 k. 아래 지표는 모두 이 창으로 계산한다.
+  · 1·2·3년 누적 변화 = 최근 창 ㎡당 중위가 ÷ k년 전 창 ㎡당 중위가 − 1 (두 창 모두 min_cagr_n건 이상)
+  · 구 대비 상대 위치 = 단위 ㎡당 중위가 ÷ 구 기준값. 구 기준값은 최근 창 구 ㎡당 중위가(모든 면적)를
+    같은 단지 기준 상승 배수로 과거 창까지 되돌린 값. 현재 값과 직전 5·10년(k=1~5, 1~10) 평균
+  · 전세가율 과거 평균 = 창 k마다 같은 면적끼리 구한 전세가율의 직전 5·10년 평균
+  직전 평균은 값이 있는 창이 history.min_years_5 / min_years_10개 이상일 때만 낸다.
 """
 from __future__ import annotations
 
@@ -181,48 +190,161 @@ def area_bucket(area: pd.Series, step: float) -> pd.Series:
     return (np.floor(area.astype(float) / step + 1e-9) * step).round(2)
 
 
-def jeonse_stats(
-    rents: pd.DataFrame | None, trades: pd.DataFrame, trades_f: pd.DataFrame, windows: dict, jcfg: dict, min_jn: int
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """전세가율을 같은 단지·같은 전용면적끼리만 계산한다.
+def hist_windows(as_of: pd.Timestamp, months: int, max_years: int) -> list[tuple[int, tuple[pd.Timestamp, pd.Timestamp]]]:
+    """[(k, (시작(미포함), 끝(포함)))]: 최근 months개월 창을 k년(0~max_years) 앞으로 옮긴 창들."""
+    end = pd.Timestamp(as_of).normalize()
+    out = []
+    for k in range(max_years + 1):
+        e = end - pd.DateOffset(years=k)
+        out.append((k, (e - pd.DateOffset(months=months), e)))
+    return out
 
-    - 전세: 최근 12개월 전세(월세 0). jcfg["exclude_renewal"]이면 갱신 계약을 뺀다(계약구분이 빈 거래는 포함).
-    - 매매: 집계 대상 매매(trades_f)의 최근 12개월.
-    - 면적: 전용면적을 jcfg["area_step_m2"](기본 1㎡) 단위로 내려 같은 값끼리 짝짓는다.
-    - 면적별 전세가율 = 전세 보증금 중위 ÷ 매매 중위. 전세가 min_jn건 이상이고 매매가 1건 이상인 면적만 쓴다.
-    - 단위 전세가율 = 면적별 전세가율을 그 면적의 매매 거래 수로 가중평균.
 
-    반환: (단위별 [jn: 신규 전세 거래 수, jr: 전세가율], 면적별 표 [UNIT, ab, n, smed, jn, jmed, jr])
+def tag_windows(df: pd.DataFrame, wins) -> pd.DataFrame:
+    """창에 든 행만 남기고 창 번호 k를 붙인다 (창이 겹치면 그 행은 창마다 한 번씩 나온다)."""
+    parts = [df[in_window(df["deal_date"], win).to_numpy()].assign(k=k) for k, win in wins]
+    return pd.concat(parts, ignore_index=True)
+
+
+def window_table(df: pd.DataFrame, wins, by: list[str] | None) -> pd.DataFrame:
+    """창 k별 거래 수·중위가·㎡당 중위가. 긴 표 by + [k, n, med, ppm]."""
+    by = list(by or [])
+    t = tag_windows(df[by + ["deal_date", "price", "price_per_m2"]], wins)
+    return t.groupby(by + ["k"], observed=True).agg(
+        n=("price", "size"), med=("price", "median"), ppm=("price_per_m2", "median")
+    ).reset_index()
+
+
+def _avg_years(wide: pd.DataFrame, ks: range, min_years: int) -> pd.Series:
+    """창 k(열)들의 평균. 값이 있는 창이 min_years개 미만이면 NaN."""
+    cols = [k for k in ks if k in wide.columns]
+    if not cols:
+        return pd.Series(np.nan, index=wide.index, dtype="float64")
+    sub = wide[cols].astype("float64")
+    return sub.mean(axis=1).where(sub.notna().sum(axis=1) >= min_years)
+
+
+def short_changes(w: pd.DataFrame, by: list[str], years: list[int], min_n: int) -> pd.DataFrame:
+    """최근 창 ㎡당 중위가 ÷ k년 전 창 ㎡당 중위가 − 1 (두 창 모두 min_n건 이상). 열 ch1, ch2 ..."""
+    ok = w[w["n"] >= min_n]
+    wide = ok.set_index(by + ["k"])["ppm"].unstack("k") if by else ok.set_index("k")["ppm"].to_frame().T
+    out = pd.DataFrame(index=wide.index)
+    for y in years:
+        out[f"ch{y}"] = (wide[0] / wide[y] - 1) if (0 in wide.columns and y in wide.columns) else np.nan
+    return out
+
+
+def same_complex_index(unit_w: pd.DataFrame, unit_gu: pd.Series | None, min_n: int, max_years: int, min_units: int) -> pd.DataFrame:
+    """같은 단지 기준 상승 배수 (구별 또는 서울 전체).
+
+    최근 창(k=0)과 k년 전 창에 모두 거래가 min_n건 이상인 단위(단지 × 면적)마다 ㎡당 중위가 비율(최근 ÷ k년 전)을 구하고,
+    그 중위값을 g_k로 쓴다 — "그 구(서울)의 가운데 단지가 k년 동안 몇 배가 됐나".
+    구·서울 전체 거래의 중위가와 달리 어느 지역·단지가 많이 거래됐는지(거래 구성)가 바뀌어도 흔들리지 않는다.
+    단위가 min_units개 미만인 k는 비운다. k=0은 1.
+    반환: [sgg_cd(구별일 때), k, g, units]
     """
-    area_cols = UNIT + ["ab", "n", "smed", "jn", "jmed", "jr"]
+    w = unit_w[unit_w["n"] >= min_n][UNIT + ["k", "ppm"]]
+    now = w[w["k"] == 0][UNIT + ["ppm"]].rename(columns={"ppm": "ppm0"})
+    pair = w[w["k"] > 0].merge(now, on=UNIT)
+    pair["ratio"] = pair["ppm0"] / pair["ppm"]
+    by: list[str] = []
+    if unit_gu is not None:
+        pair["sgg_cd"] = pair["apt_id"].map(unit_gu).astype("string")
+        by = ["sgg_cd"]
+    agg = pair.groupby(by + ["k"])["ratio"].agg(g="median", units="size").reset_index()
+    agg.loc[agg["units"] < min_units, "g"] = np.nan
+    keys = agg[by].drop_duplicates() if by else pd.DataFrame(index=[0])
+    grid = keys.merge(pd.DataFrame({"k": range(max_years + 1)}), how="cross")
+    out = grid.merge(agg, on=by + ["k"], how="left")
+    out.loc[out["k"] == 0, "g"] = 1.0
+    out["units"] = out["units"].fillna(0).astype(int)
+    return out[by + ["k", "g", "units"]]
+
+
+def index_changes(ix: pd.DataFrame, years: list[int]) -> dict:
+    """같은 단지 기준 변화: ch{y} = g_y − 1 (누적), cagr_y5·y10 = g^(1/년) − 1."""
+    g = ix.set_index("k")["g"]
+    get = lambda k: float(g.get(k, np.nan))  # noqa: E731
+    out = {f"ch{y}": get(y) - 1 for y in years}
+    for y in (5, 10):
+        out[f"cagr_y{y}"] = get(y) ** (1 / y) - 1
+    return out
+
+
+def relative_position(
+    unit_w: pd.DataFrame, gu_w: pd.DataFrame, gu_ix: pd.DataFrame, unit_gu: pd.Series, min_n: int, hcfg: dict
+) -> pd.DataFrame:
+    """구 대비 상대 위치 = 단위 ㎡당 중위가 ÷ 구 기준값.
+
+    - 구 기준값(창 k) = 최근 창의 구 ㎡당 중위가(모든 면적) ÷ 구의 같은 단지 기준 상승 배수 g_k
+      (과거 창에 구 전체 거래 중위가를 쓰지 않는 것은 거래 구성 변화의 영향을 빼려는 것)
+    - 그래서 현재 ÷ k년 전 상대 위치 = (1 + 이 단위 k년 상승률) ÷ (1 + 구 가운데 단지 k년 상승률)
+    - 현재(rel_now)와 직전 5·10년(k=1~5, 1~10) 평균. 단위 거래가 min_n건 이상인 창만 쓴다.
+    """
+    w = unit_w[unit_w["n"] >= min_n].copy()
+    w["sgg_cd"] = w["apt_id"].map(unit_gu).astype("string")
+    g0 = gu_w[gu_w["k"] == 0][["sgg_cd", "ppm"]].rename(columns={"ppm": "gu_ppm0"})
+    g0["sgg_cd"] = g0["sgg_cd"].astype("string")
+    ix = gu_ix[["sgg_cd", "k", "g"]].copy()
+    ix["sgg_cd"] = ix["sgg_cd"].astype("string")
+    w = w.merge(g0, on="sgg_cd", how="left").merge(ix, on=["sgg_cd", "k"], how="left")
+    w["rel"] = w["ppm"] * w["g"] / w["gu_ppm0"]
+    rel = w.set_index(UNIT + ["k"])["rel"].unstack("k")
+    out = pd.DataFrame(index=rel.index)
+    out["rel_now"] = rel[0] if 0 in rel.columns else np.nan
+    out["rel_avg5"] = _avg_years(rel, range(1, 6), int(hcfg.get("min_years_5", 3)))
+    out["rel_avg10"] = _avg_years(rel, range(1, 11), int(hcfg.get("min_years_10", 5)))
+    return out
+
+
+def jeonse_history(
+    rents: pd.DataFrame | None, trades: pd.DataFrame, trades_f: pd.DataFrame, wins, jcfg: dict, min_jn: int
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """같은 단지·같은 전용면적끼리 창 k별 전세가율.
+
+    - 전세: 전세(월세 0). jcfg["exclude_renewal"]이면 갱신 계약을 뺀다(계약구분이 빈 거래는 포함 — 2021년 무렵 이전은 모두 빈 값).
+    - 매매: 집계 대상 매매(trades_f).
+    - 면적: 전용면적을 jcfg["area_step_m2"](기본 1㎡) 단위로 내려 같은 값끼리만 짝짓는다.
+    - 면적별 전세가율 = 전세 보증금 중위 ÷ 매매 중위 (그 창에 전세 min_jn건 이상 + 매매 1건 이상인 면적만)
+    - 단위 전세가율 = 면적별 전세가율을 그 면적의 매매 거래 수로 가중평균
+
+    반환 (긴 표)
+    - by_area: UNIT + [k, ab, n, smed, jn, jmed, jr]
+    - by_unit: UNIT + [k, jn_all(그 창의 신규 전세 전체 수), jr, n_m, jn_m(짝지은 매매·전세 수)]
+    """
+    area_cols = UNIT + ["k", "ab", "n", "smed", "jn", "jmed", "jr"]
+    unit_cols = UNIT + ["k", "jn_all", "jr", "n_m", "jn_m"]
     if rents is None or rents.empty:
-        return _empty_unit_frame(["jn", "jr"]), pd.DataFrame(columns=area_cols)
+        return pd.DataFrame(columns=area_cols), pd.DataFrame(columns=unit_cols)
     step = float(jcfg.get("area_step_m2", 1))
     r = attach_rent_ids(rents, trades)
-    keep = r["is_jeonse"].astype(bool).to_numpy() & in_window(r["deal_date"], windows["recent"]).to_numpy()
+    keep = r["is_jeonse"].astype(bool).to_numpy()
     if jcfg.get("exclude_renewal", False) and "is_renewal" in r.columns:
-        keep &= ~r["is_renewal"].astype(bool).to_numpy()
-    r = r[keep]
-    r = r.assign(ab=area_bucket(r["area_m2"], step))
-    jn_unit = r.groupby(UNIT, observed=True).size().rename("jn")
-    rent_area = r.groupby(UNIT + ["ab"], observed=True)["deposit"].agg(jn="size", jmed="median")
+        keep = keep & ~r["is_renewal"].astype(bool).to_numpy()
+    r = tag_windows(r.loc[keep, UNIT + ["deal_date", "deposit", "area_m2"]], wins)
+    r["ab"] = area_bucket(r["area_m2"], step)
+    jn_all = r.groupby(UNIT + ["k"], observed=True).size().rename("jn_all")
+    rent_area = r.groupby(UNIT + ["k", "ab"], observed=True)["deposit"].agg(jn="size", jmed="median")
 
-    s = trades_f[in_window(trades_f["deal_date"], windows["recent"]).to_numpy()]
-    s = s.assign(ab=area_bucket(s["area_m2"], step))
-    sale_area = s.groupby(UNIT + ["ab"], observed=True)["price"].agg(n="size", smed="median")
+    s = tag_windows(trades_f[UNIT + ["deal_date", "price", "area_m2"]], wins)
+    s["ab"] = area_bucket(s["area_m2"], step)
+    sale_area = s.groupby(UNIT + ["k", "ab"], observed=True)["price"].agg(n="size", smed="median")
 
     by_area = sale_area.join(rent_area, how="inner")
     by_area = by_area[(by_area["jn"] >= min_jn) & (by_area["n"] >= 1)].copy()
-    by_area["smed"] = by_area["smed"].astype(float)
-    by_area["jr"] = by_area["jmed"].astype(float) / by_area["smed"]
-    w = by_area["n"].astype(float)
-    unit_jr = (by_area["jr"] * w).groupby(level=UNIT, observed=True).sum() / w.groupby(level=UNIT, observed=True).sum()
-    units = pd.DataFrame({"jn": jn_unit}).join(unit_jr.rename("jr"), how="outer")
+    by_area["smed"] = by_area["smed"].astype("float64")
+    by_area["jr"] = by_area["jmed"].astype("float64") / by_area["smed"]
+    by_area["wjr"] = by_area["jr"] * by_area["n"]
+    g = by_area.groupby(level=UNIT + ["k"], observed=True)
+    matched = pd.DataFrame({"n_m": g["n"].sum(), "jn_m": g["jn"].sum(), "wsum": g["wjr"].sum()})
+    matched["jr"] = matched["wsum"] / matched["n_m"]
+    by_unit = pd.DataFrame({"jn_all": jn_all}).join(matched[["jr", "n_m", "jn_m"]], how="outer").reset_index()
+    n0 = by_area.xs(0, level="k").shape[0] if 0 in by_area.index.get_level_values("k") else 0
     log.info(
-        f"전세가율: 신규 전세 {len(r):,}건 중 같은 면적 매매와 짝지은 면적 {len(by_area):,}개 · "
-        f"전세가율 계산 단위 {int(units['jr'].notna().sum()):,}개 (면적 단위 {step:g}㎡)"
+        f"전세가율: 최근 12개월 신규 전세 {int(jn_all.xs(0, level='k').sum()) if 0 in jn_all.index.get_level_values('k') else 0:,}건 · "
+        f"같은 면적 매매와 짝지은 면적 {n0:,}개 · 과거 창 포함 면적×창 {len(by_area):,}개 (면적 단위 {step:g}㎡)"
     )
-    return units, by_area.reset_index()[area_cols]
+    return by_area.drop(columns="wjr").reset_index()[area_cols], by_unit[unit_cols]
 
 
 def compute_units(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Timestamp, cfg: dict) -> dict:
@@ -241,12 +363,33 @@ def compute_units(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Ti
         last_date=("deal_date", "last"), last_price=("price", "last")
     )
     stats = stats.join(area_rng).join(last).join(rolling_peak(trades_f, last_qi, smp["min_rolling_n"]))
-    j_units, j_area = jeonse_stats(rents, trades, trades_f, windows, cfg.get("jeonse", {}), smp["min_jeonse_n"])
-    stats = stats.join(j_units)
+    # 과거 창(최근 12개월 창을 0~max_years년 앞으로 옮김): 단기 변화, 구 대비 상대 위치, 전세가율 과거 평균
+    hcfg = cfg.get("history", {})
+    wins = hist_windows(as_of, cfg["window_months"], int(hcfg.get("max_years", 10)))
+    years = [int(y) for y in hcfg.get("short_change_years", [1, 2, 3])]
+    unit_w = window_table(trades_f, wins, UNIT)
+    gu_w = window_table(trades_f, wins, ["sgg_cd"])
+    info = complex_info(trades)
+    stats = stats.join(short_changes(unit_w, UNIT, years, smp["min_cagr_n"]))
+    kmax, min_units = int(hcfg.get("max_years", 10)), int(hcfg.get("min_index_units", 10))
+    gu_ix = same_complex_index(unit_w, info["sgg_cd"], smp["min_cagr_n"], kmax, min_units)
+    seoul_ix = same_complex_index(unit_w, None, smp["min_cagr_n"], kmax, min_units)
+    stats = stats.join(relative_position(unit_w, gu_w, gu_ix, info["sgg_cd"], smp["min_cagr_n"], hcfg))
+
+    j_area_k, j_unit_k = jeonse_history(rents, trades, trades_f, wins, cfg.get("jeonse", {}), smp["min_jeonse_n"])
+    j0 = j_unit_k[j_unit_k["k"] == 0].set_index(UNIT)[["jn_all", "jr"]].rename(columns={"jn_all": "jn"})
+    stats = stats.join(j0.astype("float64"))
+    if not j_unit_k.empty:
+        jr_wide = j_unit_k.dropna(subset=["jr"]).set_index(UNIT + ["k"])["jr"].unstack("k")
+        stats = stats.join(pd.DataFrame({
+            "jr_avg5": _avg_years(jr_wide, range(1, 6), int(hcfg.get("min_years_5", 3))),
+            "jr_avg10": _avg_years(jr_wide, range(1, 11), int(hcfg.get("min_years_10", 5))),
+        }))
+    else:
+        stats["jr_avg5"] = np.nan
+        stats["jr_avg10"] = np.nan
     stats["low_sample"] = stats["n_recent"] < smp["low_sample_n"]
     stats = stats.reset_index()
-
-    info = complex_info(trades)
     stats = stats.join(info, on="apt_id")
 
     # 상세용 시계열·최근 거래 (해제 제외, 직거래는 표시용으로 포함, 토지임대부 제외)
@@ -257,9 +400,18 @@ def compute_units(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Ti
     shown = shown.merge(keys, on=UNIT).sort_values("deal_date", ascending=False)
     shown = shown.groupby(UNIT, observed=True).head(cfg["recent_trades_limit"])
 
-    # 구·서울 비교 (모든 면적 그룹을 합친 ㎡당 가격)
-    gu_stats = add_cagr(window_stats(trades_f, windows, ["sgg_cd"]), smp["min_cagr_n"])
-    seoul_stats = add_cagr(window_stats(trades_f, windows, None), smp["min_cagr_n"])
+    # 구·서울 비교: ㎡당 중위가는 모든 면적 그룹을 합친 값, 상승률은 같은 단지 기준(가운데 단지의 상승 배수)으로 계산한다
+    # (구·서울 전체 중위가는 거래 구성에 따라 흔들린다 — 예: 2025-10 토허제 뒤 고가 지역 거래 비중 감소)
+    gu_stats = window_stats(trades_f, windows, ["sgg_cd"])
+    for col in [f"ch{y}" for y in years] + ["cagr_y5", "cagr_y10"]:
+        gu_stats[col] = np.nan
+    for code, ix in gu_ix.groupby("sgg_cd"):
+        if code in gu_stats.index:
+            for col, v in index_changes(ix, years).items():
+                gu_stats.loc[code, col] = v
+    seoul_stats = window_stats(trades_f, windows, None)
+    for col, v in index_changes(seoul_ix, years).items():
+        seoul_stats[col] = v
 
     return {
         "as_of": pd.Timestamp(as_of).normalize(),
@@ -269,7 +421,13 @@ def compute_units(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Ti
         "q": q,
         "y": y,
         "recent_trades": shown,
-        "jeonse_area": j_area.merge(keys, on=UNIT),
+        "jeonse_area": j_area_k[j_area_k["k"] == 0].drop(columns="k").merge(keys, on=UNIT),
+        "jeonse_hist": j_unit_k.dropna(subset=["jr"]).merge(keys, on=UNIT),
+        "unit_w": unit_w.merge(keys, on=UNIT),
+        "gu_ix": gu_ix,
+        "seoul_ix": seoul_ix,
+        "hist_windows": wins,
+        "short_years": years,
         "gu": gu_stats,
         "seoul": seoul_stats.iloc[0],
         "gu_series": area_series(trades_f, "sgg_cd"),
