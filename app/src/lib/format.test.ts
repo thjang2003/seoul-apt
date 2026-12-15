@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { area, compareOptions, eok, pct, qLabel, won } from './format';
+import { area, compareOptions, eok, groupPyeong, groupRange, pct, pyeongOf, qLabel, unitPyeong, won } from './format';
 import { aptHash, decodeId, encodeId, parseHash } from './route';
 import { niceRange } from './scale';
 import { sanitize } from './storage';
@@ -143,3 +143,29 @@ describe('비교 단지 목록', () => {
     expect(opts[0].key).toBe('c|84');
   });
 });
+
+describe('평형 어림 (전용률 75%)', () => {
+  const basis = { supply_ratio: 0.75, m2_per_pyeong: 3.3058 };
+  const g = (key: string, min: number, max: number) => ({ key, label: `${key}형`, min, max });
+  it('흔히 부르는 평형과 맞는다', () => {
+    expect(groupPyeong(g('59', 55, 65), basis)).toBe('24평형');
+    expect(groupPyeong(g('84', 80, 90), basis)).toBe('34평형');
+    expect(groupPyeong(g('74', 65, 80), basis)).toBe('30평형');
+    expect(groupPyeong(g('49', 45, 55), basis)).toBe('20평형');
+  });
+  it('양 끝 그룹은 이하·이상', () => {
+    expect(groupPyeong(g('40', 0, 45), basis)).toBe('18평형 이하');
+    expect(groupPyeong(g('150', 150, 10000), basis)).toBe('60평형 이상');
+  });
+  it('기준이 없으면 원래 이름, 단위 범위는 a~b평형', () => {
+    expect(groupPyeong(g('59', 55, 65), undefined)).toBe('59형');
+    expect(unitPyeong(59.9, 59.99, basis)).toBe('24평형');
+    expect(unitPyeong(59, 64, basis)).toBe('24~26평형');
+    expect(unitPyeong(84.9, 84.9, null)).toBe('');
+    expect(pyeongOf(84, basis)).toBeCloseTo(33.88, 2);
+    expect(groupRange(g('40', 0, 45))).toBe('~45㎡');
+    expect(groupRange(g('150', 150, 10000))).toBe('150㎡~');
+    expect(groupRange(g('59', 55, 65))).toBe('55~65㎡');
+  });
+});
+

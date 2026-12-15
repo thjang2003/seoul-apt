@@ -67,6 +67,11 @@ export interface LoanConfig {
   notes: string[];
 }
 
+export interface PyeongBasis {
+  supply_ratio: number;
+  m2_per_pyeong: number;
+}
+
 export interface AreaGroup {
   key: string;
   label: string;
@@ -161,6 +166,8 @@ export interface Meta {
   /** 대출 한도 추정 기준값 (v0.6부터, 옛 자료에는 없음) */
   loan?: LoanConfig;
   area_groups: AreaGroup[];
+  /** 평형(공급면적) 어림 기준: 공급면적 = 전용 ÷ supply_ratio, 1평 = m2_per_pyeong㎡ (v0.7~) */
+  area_pyeong?: PyeongBasis;
   regions: Region[];
   seoul: CompareStats;
   gu: Record<string, CompareStats>;

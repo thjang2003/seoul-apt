@@ -155,6 +155,7 @@ def parse_json_response(content: bytes, http_status: int | None = None) -> dict:
     """JSON 응답의 response.body를 돌려준다. 오류 응답이면 알맞은 예외를 던진다.
 
     - 정상: {"response": {"header": {"resultCode": "00", ...}, "body": {...}}}
+    - 표준데이터 오픈API(학교 위치 등): {"header": {...}, "body": {...}} (response 없이)
     - 데이터 없음(resultCode 03)은 빈 dict
     - 게이트웨이 오류(OpenAPI_ServiceResponse)는 XML로도, JSON으로도 온다. 둘 다 같은 기준으로 분류한다.
     """
@@ -175,6 +176,9 @@ def parse_json_response(content: bytes, http_status: int | None = None) -> dict:
         err.args = (mask_secret(f"{msg} / {str(header.get('returnAuthMsg') or '').strip()} (code={code}, http={http_status})"),)
         raise err
     resp = data.get("response") if isinstance(data, dict) else None
+    if resp is None and isinstance(data, dict) and ("header" in data or "body" in data):
+        # 표준데이터 오픈API(api.data.go.kr)는 response 없이 header·body가 맨 위에 온다
+        resp = data
     if not isinstance(resp, dict):
         raise ApiTransientError(f"알 수 없는 JSON 응답 형태: {str(data)[:200]}", http_status=http_status)
     header = resp.get("header")

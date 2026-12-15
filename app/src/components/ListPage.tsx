@@ -1,6 +1,6 @@
 // "조건에 맞는 단지" 목록. 단위는 단지 × 전용면적 그룹. 기본 정렬은 내 기준 점수(후보 안의 상대 순위).
 import { useMemo } from 'react';
-import { area, dot, eok, num, pct } from '../lib/format';
+import { area, dot, eok, groupPyeong, num, pct, unitPyeong } from '../lib/format';
 import type { Afford, Match, SortKey } from '../lib/recommend';
 import { aptHash } from '../lib/route';
 import type { CritSettings } from '../lib/score';
@@ -23,7 +23,7 @@ interface Props {
   bt: Backtest | null;
 }
 
-function Row({ m, label, rent, price, p }: { m: Match; label: string; rent: boolean; price: boolean; p: number }) {
+function Row({ m, label, py, rent, price, p }: { m: Match; label: string; py: string; rent: boolean; price: boolean; p: number }) {
   const u = m.u;
   const chg = p === 1 ? u.c1 : p === 2 ? u.c2 : u.c3;
   const bar = m.score != null ? m.score / 100 : !price && m.fit != null ? m.fit : null;
@@ -36,7 +36,7 @@ function Row({ m, label, rent, price, p }: { m: Match; label: string; rent: bool
         </div>
         <div className="r2">
           <span>
-            {u.guName} {u.dong} · {label} {area(u.amin, u.amax)} · {u.b ? `${u.b}년` : '준공 미상'}
+            {u.guName} {u.dong} · {py ? `${py} · ` : ''}{label} {area(u.amin, u.amax)} · {u.b ? `${u.b}년` : '준공 미상'}
             {u.hh ? ` · ${num(u.hh)}세대` : ''}
           </span>
           {m.score != null && <span className="fit">내 기준 {Math.round(m.score)}점</span>}
@@ -63,6 +63,10 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
   const price = inp.mode === 'price';
   const nComplex = useMemo(() => new Set(matches.map((m) => m.u.id)).size, [matches]);
   const labels = useMemo(() => new Map(meta.area_groups.map((a) => [a.key, a.label])), [meta]);
+  const pyeongSel = meta.area_groups
+    .filter((a) => inp.groups.includes(a.key))
+    .map((a) => groupPyeong(a, meta.area_pyeong))
+    .join('·');
   const guNames = inp.gus.map((c) => meta.regions.find((r) => r.code === c)?.name ?? c);
   const cheapest = useMemo(
     () => (matches.length || price ? null : filtered.reduce<Unit | null>((a, u) => (a == null || u.med < a.med ? u : a), null)),
@@ -96,7 +100,8 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
           </a>
           <h1>{title}</h1>
           <p className="sub">
-            {guNames.length ? guNames.join('·') : '지역 미선택'} · 면적 그룹으로 나누면 {matches.length}개 ·{' '}
+            {guNames.length ? guNames.join('·') : '지역 미선택'}
+            {pyeongSel ? ` · ${pyeongSel}` : ''} · 면적 그룹으로 나누면 {matches.length}개 ·{' '}
             {price
               ? `가격대 ${rangeText(inp.pmin, inp.pmax)}`
               : `매수 가능 최대 ${eok(afford.small)} (85㎡ 초과 ${eok(afford.large)})`}
@@ -144,6 +149,7 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
                     key={m.u.id + '|' + m.u.g}
                     m={m}
                     label={labels.get(m.u.g) ?? `${m.u.g}형`}
+                    py={unitPyeong(m.u.amin, m.u.amax, meta.area_pyeong)}
                     rent={meta.rent_available}
                     price={price}
                     p={p}
@@ -165,7 +171,7 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
                 ) : cheapest ? (
                   <p>
                     고른 조건에서 최근 12개월 중위가가 가장 낮은 곳은 {cheapest.guName} {cheapest.nm}{' '}
-                    {labels.get(cheapest.g) ?? cheapest.g}, {eok(cheapest.med)}입니다. 지역을 늘리거나 면적·준공연도 필터를
+                    {labels.get(cheapest.g) ?? cheapest.g}, {eok(cheapest.med)}입니다. 지역을 늘리거나 평형·준공연도 조건을
                     풀어 보세요.
                   </p>
                 ) : (

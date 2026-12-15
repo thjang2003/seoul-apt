@@ -2,7 +2,7 @@
 // 내 조건으로 찾기는 대출 금액을 직접 넣거나, 연소득으로 LTV·집값 구간 한도·DSR 중 가장 작은 값을 계산한다.
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
-import { eok, pct, won } from '../lib/format';
+import { eok, groupPyeong, groupRange, pct, won } from '../lib/format';
 import { termYears } from '../lib/loan';
 import type { Afford, Match, Mode } from '../lib/recommend';
 import type { Inputs, LoanMode } from '../lib/storage';
@@ -209,7 +209,7 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   };
   const toggleGroup = (k: string) =>
     update({ groups: inp.groups.includes(k) ? inp.groups.filter((x) => x !== k) : [...inp.groups, k] });
-  const nFilters = (inp.groups.length ? 1 : 0) + (inp.yearFrom != null || inp.yearTo != null ? 1 : 0) + (inp.hideLow ? 1 : 0);
+  const nFilters = (inp.yearFrom != null || inp.yearTo != null ? 1 : 0) + (inp.hideLow ? 1 : 0);
 
   let why = '';
   if (!inp.gus.length) why = '희망 지역을 1곳 이상 고르세요.';
@@ -398,6 +398,38 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
 
           <fieldset>
             <legend>
+              평형 <span className="cnt">{inp.groups.length ? `${inp.groups.length}개 선택` : '고르지 않으면 전체'}</span>
+            </legend>
+            <div className="keys wide pyeong">
+              {meta.area_groups.map((a) => (
+                <button
+                  key={a.key}
+                  type="button"
+                  className="key"
+                  aria-pressed={inp.groups.includes(a.key)}
+                  title={`${a.label} · 전용 ${groupRange(a)}`}
+                  onClick={() => toggleGroup(a.key)}
+                >
+                  {groupPyeong(a, meta.area_pyeong)}
+                  <small>{a.min <= 0 || a.max >= 10000 ? groupRange(a) : `${a.key}형 · ${groupRange(a)}`}</small>
+                </button>
+              ))}
+            </div>
+            {inp.groups.length > 0 && (
+              <button type="button" className="linkbtn" onClick={() => update({ groups: [] })}>
+                평형 모두 해제
+              </button>
+            )}
+            {meta.area_pyeong && (
+              <p className="hint">
+                평형은 실거래 자료의 전용면적(㎡)을 전용률 {Math.round(meta.area_pyeong.supply_ratio * 100)}%로 나눠 어림한 공급면적이라
+                단지마다 1~3평 다를 수 있습니다. 고른 평형의 전용면적 범위로 찾습니다.
+              </p>
+            )}
+          </fieldset>
+
+          <fieldset>
+            <legend>
               희망 지역 <span className="cnt">{inp.gus.length}곳 선택</span>
             </legend>
             <div className="keys">
@@ -416,26 +448,6 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
           <details className="opts" open={nFilters > 0}>
             <summary>선택 필터{nFilters ? ` (${nFilters})` : ''}</summary>
             <div className="filters">
-              <fieldset>
-                <legend>전용면적 그룹 (고르지 않으면 전체)</legend>
-                <div className="keys wide">
-                  {meta.area_groups.map((a) => (
-                    <button
-                      key={a.key}
-                      type="button"
-                      className="key"
-                      aria-pressed={inp.groups.includes(a.key)}
-                      title={`전용 ${a.min}~${a.max >= 10000 ? '' : a.max}㎡`}
-                      onClick={() => toggleGroup(a.key)}
-                    >
-                      {a.label}
-                      <small>
-                        {a.min}~{a.max >= 10000 ? '' : a.max}㎡
-                      </small>
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
               <fieldset>
                 <legend>준공연도</legend>
                 <div className="years">

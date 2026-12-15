@@ -1,0 +1,102 @@
+# 위치 기준 자료 설정 (2차 기획 2단계: 역세권·언덕·학군 준비 — 단지 좌표 없이 만들 수 있는 부분)
+# 자료 조사와 확인 결과는 docs/phase2_sources.md, 정리 규칙과 결과는 docs/geo_ref.md
+# 원본은 data/raw/geo/ (커밋하지 않음), 정리한 표는 data/ref/ (커밋함)
+
+stations:
+  sources:
+    kric:
+      title: 국가철도공단_도시광역철도 역사정보 (철도데이터포털 표준데이터, 전 노선)
+      data_go_kr_id: "15093755"
+      url: https://data.kric.go.kr/rips/dataset/download.file?type=filedata&id=32&operation=1
+      file: kric_stations.xlsx
+      license: 이용허락범위 제한 없음
+    metro:
+      title: 서울교통공사_1_8호선 역사 좌표(위경도) 정보
+      data_go_kr_id: "15099316"
+      detail_pk: uddi:bc51de47-d3ea-4aa1-8ac2-d70f2b5e701e
+      file: seoul_metro_1_8.csv
+      encoding: cp949
+      license: 이용허락범위 제한 없음
+    metro9:
+      title: 서울교통공사_9호선 2_3단계 역사 좌표(위경도) 정보 (언주~중앙보훈병원)
+      data_go_kr_id: "15099317"
+      detail_pk: uddi:fa8cc441-e876-49da-988f-80c9011634db
+      file: seoul_metro_9_23.csv
+      encoding: cp949
+      license: 이용허락범위 제한 없음
+
+  # 서울과 경계 밖 약 1.5km를 덮는 상자 (위도, 경도). 이 안의 역과 주소가 서울인 역을 쓴다
+  # 서울 끝점: 북 37.70, 남 37.43, 서 126.76, 동 127.18 (대략)
+  bbox: { lat_min: 37.40, lat_max: 37.73, lon_min: 126.73, lon_max: 127.22 }
+
+  agree_m: 400        # 두 자료의 좌표가 이 거리 안이면 철도데이터포털 좌표를 그대로 쓴다
+  min_gap_m: 250      # 같은 노선의 이웃 역이 이보다 가까우면 좌표 오류로 본다 (실제 역 간격은 400m 이상)
+  dup_m: 50           # 같은 노선에서 이름이 다른 역이 이 거리 안에 있으면 확인 대상
+  detour:             # 노선 앞뒤 역을 잇는 길에서 크게 벗어난 역 (확인 대상)
+    excess_m: 1500    # 앞 역 → 이 역 → 뒤 역 거리 − 앞 역 → 뒤 역 거리
+    ratio: 2.0
+  transfer_far_m: 700 # 이름이 같은 역이 노선마다 이보다 멀면 확인 대상 (다른 역일 수도 있음)
+
+  # 철도데이터포털의 노선명(선로 이름)을 이용자가 아는 노선 이름으로 바꾼다. 위에서부터 처음 맞는 규칙을 쓴다.
+  # codes: [처음, 끝] 역번호 범위(문자열 비교). 경원선 용산~청량리 구간은 경의중앙선 열차가 다닌다
+  lines:
+    - { kric: "경원선", codes: ["1003", "1014"], line: "경의중앙선" }
+    - { kric: "경원선", line: "1호선" }
+    - { kric: "경부선", line: "1호선" }
+    - { kric: "경인선", line: "1호선" }
+    - { kric: "1호선", line: "1호선" }
+    - { kric: "2호선", line: "2호선" }
+    - { kric: "3호선", line: "3호선" }
+    - { kric: "일산선", line: "3호선" }
+    - { kric: "4호선", line: "4호선" }
+    - { kric: "안산과천선", line: "4호선" }
+    - { kric: "진접선", line: "4호선" }
+    - { kric: "5호선", line: "5호선" }
+    - { kric: "6호선", line: "6호선" }
+    - { kric: "7호선", line: "7호선" }
+    - { kric: "도시철도 7호선", line: "7호선" }
+    - { kric: "8호선", line: "8호선" }
+    - { kric: "수도권 광역철도 8호선", line: "8호선" }
+    - { kric: "서울 도시철도 9호선", line: "9호선" }
+    - { kric: "수도권 도시철도 9호선", line: "9호선" }
+    - { kric: "경의중앙선", line: "경의중앙선" }
+    - { kric: "경춘선", line: "경춘선" }
+    - { kric: "경강선", line: "경강선" }
+    - { kric: "분당선", line: "수인분당선" }
+    - { kric: "수인선", line: "수인분당선" }
+    - { kric: "신분당선", line: "신분당선" }
+    - { kric: "인천국제공항선", line: "공항철도" }
+    - { kric: "서해선", line: "서해선" }
+    - { kric: "우이신설선", line: "우이신설선" }
+    - { kric: "수도권 경량도시철도 신림선", line: "신림선" }
+    - { kric: "김포도시철도", line: "김포골드라인" }
+    - { kric: "인천지하철 1호선", line: "인천1호선" }
+    - { kric: "인천지하철 2호선", line: "인천2호선" }
+    - { kric: "의정부", line: "의정부경전철" }
+    - { kric: "에버라인", line: "에버라인" }
+
+dem:
+  title: Copernicus DEM GLO-30 (유럽우주국, 1초 격자 약 30m, 지표면 모델)
+  # 2026-12-15 사용자 결정. 저장소 안내와 라이선스 확인 내용은 docs/phase2_sources.md
+  tiles:
+    - https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N37_00_E126_00_DEM/Copernicus_DSM_COG_10_N37_00_E126_00_DEM.tif
+    - https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N37_00_E127_00_DEM/Copernicus_DSM_COG_10_N37_00_E127_00_DEM.tif
+  # 지면 높이 추정: 반경 안 격자값에 기울어진 평면을 맞추고, 평면보다 tol_m 넘게 높은 값(건물·나무·고가)을 빼고
+  # 다시 맞추기를 반복한다. 가운데 지점의 평면 값을 지면 높이로 쓴다(근사치)
+  ground:
+    radius_m: 150
+    tol_m: 1.0
+    iterations: 8
+    min_cells: 12
+  attribution: "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
+
+schools:
+  title: 전국초중등학교위치표준데이터 (교육부, 공공데이터포털 표준데이터)
+  data_go_kr_id: "15021148"
+  url: https://api.data.go.kr/openapi/tn_pubr_public_elesch_mskul_lc_api
+  num_of_rows: 1000
+  quota_kind: school_std      # data/raw/_calls.json 에 세는 이름 (하루 10,000회)
+  daily_limit: 10000
+  keep:                       # data/ref/schools.csv 에 남길 학교
+    region_prefix: ["서울특별시"]
+    levels: ["초등학교", "중학교", "고등학교"]

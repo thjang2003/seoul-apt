@@ -195,6 +195,7 @@ def export_all(
         "costs": load_config("costs"),
         "loan": load_config("loan"),  # 대출 한도 추정 기준값 (config/loan.yaml, 내 조건으로 찾기 → 연소득으로 계산)
         "area_groups": load_config("area_groups")["groups"],
+        "area_pyeong": load_config("area_groups").get("pyeong"),  # 평형(공급면적) 어림 기준 (전용률 가정)
         "score": load_config("score"),  # 내 기준 점수 기본 가중치·방향 (config/score.yaml)
         "regions": [{**r, "units": unit_counts.get(r["code"], 0)} for r in regions],
         "seoul": _area_block(res["seoul"], res["seoul_ix"], res["short_years"]),

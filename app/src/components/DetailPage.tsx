@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { loadDetail } from '../lib/data';
-import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, won } from '../lib/format';
+import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, unitPyeong, won } from '../lib/format';
 import type { Match } from '../lib/recommend';
 import { critName, critText, type CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
@@ -114,6 +114,8 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
 
   const price = inp.mode === 'price';
   const budget = inp.cash + inp.loan;
+  // 평형은 전용면적을 전용률로 나눈 어림값 (config/area_groups.yaml pyeong)
+  const py = unit ? unitPyeong(unit.amin, unit.amax, meta.area_pyeong) : '';
   const cb = unit ? costBreakdown(unit.med, unit.amax, meta.costs) : null;
   const need = unit && cb ? unit.med + cb.total : 0;
   const gs = meta.gu[gu];
@@ -141,7 +143,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
           {unit && (
             <p className="sub">
               {guName} {unit.dong} {det?.jibun ?? ''}
-              {det?.road ? ` · ${det.road}` : ''} · {gl} 전용 {area(unit.amin, unit.amax)} ·{' '}
+              {det?.road ? ` · ${det.road}` : ''} · {gl}{py ? `(${py})` : ''} 전용 {area(unit.amin, unit.amax)} ·{' '}
               {unit.b ? `${unit.b}년 준공` : '준공연도 미상'}
               {unit.hh ? ` · ${num(unit.hh)}세대` : ''}
             </p>

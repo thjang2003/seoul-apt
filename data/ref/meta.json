@@ -1,0 +1,91 @@
+{
+ "built_at": "2026-12-15T12:22:53+09:00",
+ "stations": {
+  "rows": 517,
+  "usable": 516,
+  "in_seoul": 404,
+  "lines": 22,
+  "status": {
+   "ok": 512,
+   "review": 2,
+   "fixed": 2,
+   "excluded": 1
+  },
+  "src": {
+   "kric": 514,
+   "seoul_metro": 2
+  },
+  "kric_ref_date": [
+   "2026-06-18"
+  ],
+  "sources": {
+   "kric": {
+    "title": "국가철도공단_도시광역철도 역사정보 (철도데이터포털 표준데이터, 전 노선)",
+    "data_go_kr_id": "15093755",
+    "license": "이용허락범위 제한 없음",
+    "fetched_at": "2026-12-15T12:16:24+09:00"
+   },
+   "metro": {
+    "title": "서울교통공사_1_8호선 역사 좌표(위경도) 정보",
+    "data_go_kr_id": "15099316",
+    "license": "이용허락범위 제한 없음",
+    "fetched_at": "2026-12-15T12:16:26+09:00"
+   },
+   "metro9": {
+    "title": "서울교통공사_9호선 2_3단계 역사 좌표(위경도) 정보 (언주~중앙보훈병원)",
+    "data_go_kr_id": "15099317",
+    "license": "이용허락범위 제한 없음",
+    "fetched_at": "2026-12-15T12:18:33+09:00"
+   }
+  },
+  "rules": {
+   "bbox": {
+    "lat_min": 37.4,
+    "lat_max": 37.73,
+    "lon_min": 126.73,
+    "lon_max": 127.22
+   },
+   "agree_m": 400,
+   "min_gap_m": 250,
+   "dup_m": 50,
+   "detour": {
+    "excess_m": 1500,
+    "ratio": 2.0
+   },
+   "transfer_far_m": 700
+  }
+ },
+ "elevation": {
+  "title": "Copernicus DEM GLO-30 (유럽우주국, 1초 격자 약 30m, 지표면 모델)",
+  "tiles": [
+   "Copernicus_DSM_COG_10_N37_00_E126_00_DEM.tif",
+   "Copernicus_DSM_COG_10_N37_00_E127_00_DEM.tif"
+  ],
+  "fetched_at": [
+   "2026-12-15T12:16:41+09:00",
+   "2026-12-15T12:16:45+09:00"
+  ],
+  "method": {
+   "radius_m": 150,
+   "tol_m": 1.0,
+   "iterations": 8,
+   "min_cells": 12
+  },
+  "vertical_datum": "EGM2008",
+  "attribution": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
+ },
+ "schools": {
+  "title": "전국초중등학교위치표준데이터 (교육부, 공공데이터포털 표준데이터)",
+  "data_go_kr_id": "15021148",
+  "fetched_at": "2026-12-15T12:19:09+09:00",
+  "ref_date": [
+   "2026-10-01"
+  ],
+  "rows": 1313,
+  "by_level": {
+   "초등학교": 606,
+   "중학교": 388,
+   "고등학교": 319
+  }
+ }
+}

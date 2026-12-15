@@ -1,5 +1,5 @@
 // 화면 표기. 금액 입력값은 만원 단위.
-import type { ListUnit } from './types';
+import type { AreaGroup, ListUnit, PyeongBasis } from './types';
 
 const nf = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
 export const MINUS = '−';
@@ -57,6 +57,44 @@ export const monthDay = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.s
 export function area(min: number, max: number): string {
   const f = (x: number) => x.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
   return min === max ? `${f(min)}㎡` : `${f(min)}~${f(max)}㎡`;
+}
+
+/** 전용면적(㎡) → 공급면적 평형 어림값 (전용률 가정, 소수). 기준이 없으면 null */
+export function pyeongOf(m2: number, basis?: PyeongBasis | null): number | null {
+  if (!basis || !(basis.supply_ratio > 0) || !(basis.m2_per_pyeong > 0) || !Number.isFinite(m2)) return null;
+  return m2 / basis.supply_ratio / basis.m2_per_pyeong;
+}
+
+/** 면적 그룹 → "24평형", "18평형 이하", "60평형 이상" */
+/** 면적 그룹의 전용면적 범위: "55~65㎡", 양 끝은 "~45㎡"·"150㎡~" */
+export function groupRange(a: AreaGroup): string {
+  if (a.min <= 0) return `~${a.max}㎡`;
+  if (a.max >= 10000) return `${a.min}㎡~`;
+  return `${a.min}~${a.max}㎡`;
+}
+
+export function groupPyeong(a: AreaGroup, basis?: PyeongBasis | null): string {
+  if (a.min <= 0) {
+    const v = pyeongOf(a.max, basis);
+    return v == null ? a.label : `${Math.round(v)}평형 이하`;
+  }
+  if (a.max >= 10000) {
+    const v = pyeongOf(a.min, basis);
+    return v == null ? a.label : `${Math.floor(v)}평형 이상`;
+  }
+  const rep = Number(a.key);
+  const v = pyeongOf(Number.isFinite(rep) && rep > 0 ? rep : (a.min + a.max) / 2, basis);
+  return v == null ? a.label : `${Math.round(v)}평형`;
+}
+
+/** 전용면적 범위 → "24평형", "24~25평형" */
+export function unitPyeong(min: number, max: number, basis?: PyeongBasis | null): string {
+  const lo = pyeongOf(min, basis);
+  const hi = pyeongOf(max, basis);
+  if (lo == null || hi == null) return '';
+  const a = Math.round(lo);
+  const b = Math.round(hi);
+  return a === b ? `${a}평형` : `${a}~${b}평형`;
 }
 
 /** 받은 바이트 → "412KB", "1.2MB" */
