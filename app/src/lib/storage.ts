@@ -36,7 +36,7 @@ export const SAMPLE: Inputs = {
 
 const KEY = 'seoul-apt-budget:v2';
 const OLD_KEYS = ['seoul-apt-budget:v1'];
-const SORTS: SortKey[] = ['score', 'fit', 'c5', 'c10', 'n', 'jr'];
+const SORTS: SortKey[] = ['score', 'fit', 'c5', 'c10', 'n', 'jr', 'hh'];
 
 const int = (v: unknown, max: number): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), max) : null;

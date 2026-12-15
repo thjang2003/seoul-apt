@@ -1,5 +1,5 @@
 // 단지 상세: 핵심 수치, 가격 추이, 내 기준 점수, 이 가격에 사면, 상승률 비교, 기간별 중위가,
-// 구 안 상대 위치·비교 단지, 전세가율(과거 포함), 최근 거래.
+// 단지 정보(세대수 등), 구 안 상대 위치·비교 단지, 전세가율(과거 포함), 최근 거래.
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { loadDetail } from '../lib/data';
@@ -7,8 +7,9 @@ import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, won } fro
 import type { Match } from '../lib/recommend';
 import { critName, critText, type CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
-import type { DetailUnit, Meta, Unit } from '../lib/types';
+import type { ComplexInfo, DetailUnit, Meta, Unit } from '../lib/types';
 import { CagrBars } from './CagrBars';
+import { ComplexSection } from './ComplexSection';
 import { CostList } from './CostList';
 import { PriceChart, periodLabel, type Pt } from './PriceChart';
 import { RelSection } from './RelSection';
@@ -52,6 +53,7 @@ const PERIOD_KS = [0, 1, 2, 3, 5, 10];
 
 export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, total, set }: Props) {
   const [det, setDet] = useState<DetailUnit | null | undefined>(undefined);
+  const [cx, setCx] = useState<ComplexInfo | null>(null);
   const [got, setGot] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [mode, setMode] = useState<'y' | 'q'>('y');
@@ -59,13 +61,16 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
   useEffect(() => {
     let live = true;
     setDet(undefined);
+    setCx(null);
     setErr(null);
     setGot(0);
     loadDetail(gu, (b) => {
       if (live) setGot(b);
     }).then(
       (f) => {
-        if (live) setDet(f.units[`${id}|${g}`] ?? null);
+        if (!live) return;
+        setDet(f.units[`${id}|${g}`] ?? null);
+        setCx(f.cx?.[id] ?? null);
       },
       (e: unknown) => {
         if (live) setErr(String(e));
@@ -138,6 +143,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
               {guName} {unit.dong} {det?.jibun ?? ''}
               {det?.road ? ` · ${det.road}` : ''} · {gl} 전용 {area(unit.amin, unit.amax)} ·{' '}
               {unit.b ? `${unit.b}년 준공` : '준공연도 미상'}
+              {unit.hh ? ` · ${num(unit.hh)}세대` : ''}
             </p>
           )}
         </div>
@@ -379,7 +385,8 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
             </div>
 
             <div className="block">
-              <RelSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} />
+              <ComplexSection meta={meta} cx={cx} />
+              <RelSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} gap={meta.kapt != null} />
 
               <h2 className="gap">전세가율</h2>
               {meta.rent_available ? (

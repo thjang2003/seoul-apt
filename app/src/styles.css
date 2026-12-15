@@ -218,7 +218,9 @@ details.crit > .note { max-width: 80ch; }
 .nm { font-size: 17px; font-weight: 600; line-height: 1.35; }
 .price { font-size: 22px; font-weight: 500; white-space: nowrap; }
 .r2, .r3 { font-size: 14px; color: var(--ink2); margin-top: 3px; }
-.fit { white-space: nowrap; color: var(--ink); }
+.r2 > span:first-child, .r3 > span:first-child { min-width: 0; }
+.fit { white-space: nowrap; color: var(--ink); flex-shrink: 0; }
+.r3 > .badge { flex-shrink: 0; }
 .fitbar { height: 4px; border-radius: 2px; background: var(--line); margin-top: 10px; overflow: hidden; }
 .fitbar i { display: block; height: 100%; background: var(--ink); border-radius: 0 2px 2px 0; }
 .more {
@@ -317,6 +319,9 @@ th:last-child, td:last-child { padding-right: 0; }
 th { font-size: 13px; font-weight: 500; color: var(--ink2); }
 td small { display: block; font-size: 13px; color: var(--ink2); }
 tr.direct td { color: var(--ink2); }
+/* 단지 정보: 왼쪽 항목, 오른쪽 값(길면 줄바꿈) */
+table.kv td { white-space: normal; }
+table.kv td:first-child { white-space: nowrap; color: var(--ink2); width: 7.5em; vertical-align: top; }
 @media (max-width: 600px) {
   table { font-size: 14px; }
   th, td { padding-inline: 4px; }

@@ -3,7 +3,7 @@ import { maxAffordable } from './costs';
 import type { Part, Scored } from './score';
 import type { Costs, Unit } from './types';
 
-export type SortKey = 'score' | 'fit' | 'c5' | 'c10' | 'n' | 'jr';
+export type SortKey = 'score' | 'fit' | 'c5' | 'c10' | 'n' | 'jr' | 'hh';
 
 /** 찾기 방식: 가격대로 찾기(price) / 내 조건으로 찾기(budget, 현금 + 대출 → 최대 가격) */
 export type Mode = 'price' | 'budget';
@@ -93,6 +93,7 @@ const KEYS: Record<SortKey, (m: Match) => number | null> = {
   c10: (m) => m.u.c10,
   n: (m) => m.u.n,
   jr: (m) => m.u.jr,
+  hh: (m) => (m.u.hh != null && m.u.hh > 0 ? m.u.hh : null),
 };
 
 const tie = (a: Match, b: Match) => (b.fit ?? 0) - (a.fit ?? 0) || b.u.n - a.u.n || a.u.nm.localeCompare(b.u.nm, 'ko');

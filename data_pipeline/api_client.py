@@ -1,4 +1,4 @@
-"""국토교통부 실거래가 API(공공데이터포털) 호출 클라이언트.
+"""공공데이터포털 API 호출 클라이언트 (실거래가: XML, 공동주택 단지 정보: JSON).
 
 - 인증키는 호출하는 쪽에서 settings.get_service_key()로 받아 넘긴다 (환경변수 전용).
 - 키는 requests의 params로 넘겨 URL 인코딩을 한 번만 하게 한다.
@@ -7,9 +7,11 @@
   1) 정상:   <response><header><resultCode>000</resultCode>... <body><items><item>...
   2) 게이트웨이 오류: <OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>... (HTTP 401/403 등)
 - 오류는 성격별 예외로 나눈다: 인증/권한(재시도 무의미), 일일 한도 초과, 요청 오류, 일시 오류(재시도).
+- JSON API도 게이트웨이 오류(키 미등록, 한도 초과 등)는 XML로 오므로 같은 분류를 쓴다.
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import random
@@ -149,12 +151,52 @@ def parse_response(content: bytes, http_status: int | None = None) -> Page:
     )
 
 
+def parse_json_response(content: bytes, http_status: int | None = None) -> dict:
+    """JSON 응답의 response.body를 돌려준다. 오류 응답이면 알맞은 예외를 던진다.
+
+    - 정상: {"response": {"header": {"resultCode": "00", ...}, "body": {...}}}
+    - 데이터 없음(resultCode 03)은 빈 dict
+    - 게이트웨이 오류(OpenAPI_ServiceResponse)는 XML로도, JSON으로도 온다. 둘 다 같은 기준으로 분류한다.
+    """
+    if content.lstrip().startswith(b"<"):
+        parse_response(content, http_status)  # 오류 XML이면 여기서 성격별 예외
+        raise ApiTransientError("JSON 대신 XML 응답을 받았습니다", http_status=http_status)
+    try:
+        data = json.loads(content)
+    except ValueError as exc:
+        snippet = content[:200].decode("utf-8", "replace")
+        raise ApiTransientError(f"JSON 파싱 실패: {exc}; 본문 앞부분: {snippet!r}", http_status=http_status)
+    if isinstance(data, dict) and isinstance(data.get("OpenAPI_ServiceResponse"), dict):
+        # 게이트웨이 오류가 JSON으로 오는 경우 (예: HTTP_ERROR, 코드 04)
+        header = data["OpenAPI_ServiceResponse"].get("cmmMsgHeader") or {}
+        msg = str(header.get("errMsg") or "").strip()
+        code = str(header.get("returnReasonCode") or "").strip()
+        err = _classify(code, msg, http_status)
+        err.args = (mask_secret(f"{msg} / {str(header.get('returnAuthMsg') or '').strip()} (code={code}, http={http_status})"),)
+        raise err
+    resp = data.get("response") if isinstance(data, dict) else None
+    if not isinstance(resp, dict):
+        raise ApiTransientError(f"알 수 없는 JSON 응답 형태: {str(data)[:200]}", http_status=http_status)
+    header = resp.get("header")
+    if isinstance(header, dict):
+        code = str(header.get("resultCode") or "").strip()
+        msg = str(header.get("resultMsg") or "").strip()
+        if code not in SUCCESS_CODES:
+            if _to_int(code, -1) in NODATA_CODES:
+                return {}
+            raise _classify(code, msg, http_status)
+    elif "body" not in resp:
+        raise ApiTransientError(f"header·body가 없는 JSON 응답: {str(data)[:200]}", http_status=http_status)
+    body = resp.get("body")
+    return body if isinstance(body, dict) else {}
+
+
 @dataclass
-class RtmsClient:
-    """실거래가 API 클라이언트. 여러 스레드에서 같이 써도 된다(requests.Session은 스레드별로 만든다)."""
+class _ClientBase:
+    """공통: 인증키 확인, 스레드별 세션, 호출 수 세기, 일시 오류 재시도."""
 
     service_key: str
-    urls: dict[str, str]                 # {"trade": url, "rent": url}
+    urls: dict[str, str]                 # 종류 → 호출 주소
     timeout: float = 60
     max_retries: int = 5
     backoff_base: float = 2.0
@@ -184,17 +226,10 @@ class RtmsClient:
         with self._lock:
             self.calls[kind] += 1
 
-    def fetch_page(self, kind: str, lawd_cd: str, deal_ymd: str, page_no: int = 1, num_of_rows: int = 1000) -> Page:
-        """한 페이지를 받는다. 일시 오류는 지수 백오프로 재시도한다."""
+    def _request(self, kind: str, params: dict, parse, tag: str):
+        """한 번 요청하고 parse(본문, HTTP 상태)의 결과를 돌려준다. 일시 오류는 지수 백오프로 재시도한다."""
         url = self.urls[kind]
-        params = {
-            "serviceKey": self.service_key,
-            "LAWD_CD": lawd_cd,
-            "DEAL_YMD": deal_ymd,
-            "pageNo": page_no,
-            "numOfRows": num_of_rows,
-        }
-        tag = f"[{kind} {lawd_cd} {deal_ymd} p{page_no}]"
+        params = {"serviceKey": self.service_key, **params}
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             if self.delay:
@@ -202,11 +237,11 @@ class RtmsClient:
             self._count(kind)
             try:
                 resp = self._session().get(url, params=params, timeout=self.timeout)
-                # 오류 XML이면 parse_response가 성격별 예외를 던진다 (HTTP 401/403/429/5xx 포함)
-                page = parse_response(resp.content, resp.status_code)
+                # 오류 응답이면 parse가 성격별 예외를 던진다 (HTTP 401/403/429/5xx 포함)
+                result = parse(resp.content, resp.status_code)
                 if resp.status_code != 200:
                     raise ApiTransientError(f"HTTP {resp.status_code}", http_status=resp.status_code)
-                return page
+                return result
             except (ApiAuthError, ApiQuotaError, ApiRequestError):
                 raise
             except (requests.RequestException, ApiTransientError) as exc:
@@ -217,6 +252,25 @@ class RtmsClient:
                 log.warning(mask_secret(f"{tag} 일시 오류, {wait:.0f}초 후 재시도 ({attempt + 1}/{self.max_retries}): {exc}"))
                 time.sleep(wait)
         raise ApiTransientError(f"{tag} 재시도 {self.max_retries}회 후에도 실패: {last_error}")
+
+
+@dataclass
+class JsonApiClient(_ClientBase):
+    """JSON으로 응답하는 API(공동주택 단지 목록·기본·상세 정보) 클라이언트. 여러 스레드에서 같이 써도 된다."""
+
+    def get(self, kind: str, params: dict, tag: str = "") -> dict:
+        """한 번 호출해 response.body를 돌려준다."""
+        return self._request(kind, params, parse_json_response, tag or f"[{kind}]")
+
+
+@dataclass
+class RtmsClient(_ClientBase):
+    """실거래가 API 클라이언트 (XML). 여러 스레드에서 같이 써도 된다(requests.Session은 스레드별로 만든다)."""
+
+    def fetch_page(self, kind: str, lawd_cd: str, deal_ymd: str, page_no: int = 1, num_of_rows: int = 1000) -> Page:
+        """한 페이지를 받는다. 일시 오류는 지수 백오프로 재시도한다."""
+        params = {"LAWD_CD": lawd_cd, "DEAL_YMD": deal_ymd, "pageNo": page_no, "numOfRows": num_of_rows}
+        return self._request(kind, params, parse_response, f"[{kind} {lawd_cd} {deal_ymd} p{page_no}]")
 
     def fetch_month(self, kind: str, lawd_cd: str, deal_ymd: str, num_of_rows: int = 1000) -> MonthResult:
         """한 구·한 달의 전체 거래를 페이지를 넘겨 가며 받는다. 받은 건수가 totalCount와 다르면 일시 오류로 본다."""

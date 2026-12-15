@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pyarrow as pa
@@ -57,6 +58,36 @@ def read_month(kind: str, lawd_cd: str, deal_ymd: str, root: Path = RAW_DIR) -> 
     return pq.read_table(path) if path.exists() else None
 
 
+def read_jsonl(path: Path) -> Iterator[dict]:
+    """JSON Lines 파일을 한 줄씩 읽는다. 강제 종료로 잘린 줄은 건너뛴다."""
+    if not path.exists():
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+
+def append_jsonl(path: Path, entry: dict) -> None:
+    """JSON Lines 파일에 한 줄을 덧붙이고 디스크에 바로 쓴다."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    prefix = ""
+    if path.exists() and path.stat().st_size > 0:
+        with open(path, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                prefix = "\n"  # 잘린 마지막 줄과 붙지 않게 줄을 바꾼다
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(prefix + json.dumps(entry, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
 class Manifest:
     """수집 완료 기록 (JSON Lines, 덧붙이기 전용). 같은 구·월의 기록이 여러 줄이면 마지막 줄이 유효하다."""
 
@@ -64,33 +95,10 @@ class Manifest:
         self.path = root / MANIFEST_NAME
 
     def load(self) -> dict[tuple[str, str, str], dict]:
-        entries: dict[tuple[str, str, str], dict] = {}
-        if not self.path.exists():
-            return entries
-        with open(self.path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue  # 강제 종료로 마지막 줄이 잘린 경우
-                entries[(entry["kind"], entry["lawd_cd"], entry["deal_ymd"])] = entry
-        return entries
+        return {(e["kind"], e["lawd_cd"], e["deal_ymd"]): e for e in read_jsonl(self.path)}
 
     def append(self, entry: dict) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        prefix = ""
-        if self.path.exists() and self.path.stat().st_size > 0:
-            with open(self.path, "rb") as f:
-                f.seek(-1, os.SEEK_END)
-                if f.read(1) != b"\n":
-                    prefix = "\n"  # 잘린 마지막 줄과 붙지 않게 줄을 바꾼다
-        with open(self.path, "a", encoding="utf-8") as f:
-            f.write(prefix + json.dumps(entry, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+        append_jsonl(self.path, entry)
 
 
 class CallLedger:

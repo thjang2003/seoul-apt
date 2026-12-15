@@ -33,6 +33,15 @@ criteria:
     signal: n
     labels: {high: 많을수록, low: 적을수록}
 
+  - key: hh
+    name: 세대수
+    field: hh                # 공동주택 단지 정보의 세대수 (같은 도로명주소로 따로 등록된 임대 포함). 단지 정보에 없는 작은 단지는 값 없음
+    dir: high                # 많을수록 — 단지가 클수록 관리·편의시설과 거래가 많다는 통념 (검증 결과는 docs/backtest.md)
+    weight: 2
+    basis: convention
+    signal: hh
+    labels: {high: 많을수록, low: 적을수록}
+
   - key: chg
     name: 상승률
     periods: [1, 2, 3]       # 1·2·3년 누적 (목록 c1·c2·c3)

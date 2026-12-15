@@ -39,6 +39,7 @@ SIGNALS: dict[str, tuple[str, str]] = {
     "jg": ("전세가율 변화", "전세가율 − 직전 5년 평균 전세가율 (%p)"),
     "age": ("연식(경과 연수)", "기준 시점 연도 − 건축년도 (클수록 오래됨)"),
     "n": ("최근 거래량", "기준 시점까지 12개월 거래 수"),
+    "hh": ("세대수", "공동주택 단지 정보의 세대수(같은 도로명주소의 임대 포함). 지금 값을 과거 시점에도 쓴다"),
 }
 
 
@@ -112,6 +113,7 @@ def evaluate(panel: pd.DataFrame, signals: list[str], horizons: list[int], min_g
       q5·q1: 구 안 기준값 상위·하위 20% 단위의 이후 변화 중위값, spread = q5 − q1
     """
     rows = []
+    signals = [s for s in signals if s in panel.columns]  # 자료가 없는 기준(예: 단지 정보를 안 받은 경우)은 건너뛴다
     for t, s, h in product(sorted(panel["t"].unique()), signals, horizons):
         f = f"f{h}"
         d = panel[(panel["t"] == t)][["sgg_cd", s, f]].dropna()
@@ -168,8 +170,14 @@ def _verdict(r) -> str:
     return "일정하지 않음"
 
 
-def run(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Timestamp, cfg: dict, offsets: list[int], horizons: list[int]):
-    """백테스트 전체. 반환: (panel 단위×시점 표, 시점별 결과, 요약)."""
+def run(
+    trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Timestamp, cfg: dict, offsets: list[int], horizons: list[int],
+    static: pd.DataFrame | None = None,
+):
+    """백테스트 전체. 반환: (panel 단위×시점 표, 시점별 결과, 요약).
+
+    static: 시점에 따라 바뀌지 않는 단지 특성 [apt_id, 기준 열...] (예: 세대수 hh). 지금 값을 모든 시점에 붙인다.
+    """
     trades_f = apply_filters(trades, cfg)
     hcfg = cfg.get("history", {})
     wins = hist_windows(as_of, cfg["window_months"], int(hcfg.get("max_years", 10)))
@@ -184,5 +192,7 @@ def run(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Timestamp, c
         fwd = forward_changes(unit_w, off, horizons, min_n)
         parts.append(sig.merge(fwd.reset_index(), on=UNIT, how="inner"))
     panel = pd.concat(parts, ignore_index=True)
+    if static is not None and not static.empty:
+        panel = panel.merge(static.drop_duplicates("apt_id"), on="apt_id", how="left")
     res = evaluate(panel, list(SIGNALS), horizons)
     return panel, res, summarize(res)

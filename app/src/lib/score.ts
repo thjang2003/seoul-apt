@@ -40,7 +40,7 @@ export function changedCount(cfg: ScoreConfig, set: CritSettings): number {
 
 const fin = (v: number | null | undefined): number | null => (v != null && Number.isFinite(v) ? v : null);
 
-/** 기준값. 연식은 경과 연수(기준일 연도 − 준공연도), 변화는 현재 ÷ 과거 평균 − 1 또는 현재 − 과거 평균 */
+/** 기준값. 연식은 경과 연수(기준일 연도 − 준공연도), 변화는 현재 ÷ 과거 평균 − 1 또는 현재 − 과거 평균, 세대수는 임대 포함 */
 export function critValue(u: Unit, c: Criterion, s: CritSetting, year: number): number | null {
   switch (c.key) {
     case 'age':
@@ -61,6 +61,8 @@ export function critValue(u: Unit, c: Criterion, s: CritSetting, year: number): 
       const avg = s.p === 10 ? u.r10 : u.r5;
       return u.rn != null && avg != null && avg > 0 ? u.rn / avg - 1 : null;
     }
+    case 'hh':
+      return u.hh != null && u.hh > 0 ? u.hh : null;
     default:
       return null;
   }
@@ -134,6 +136,8 @@ export function critText(c: Criterion, v: number | null): string {
       return `${v}년 지남`;
     case 'n':
       return `${v}건`;
+    case 'hh':
+      return `${v.toLocaleString('ko-KR')}세대`;
     case 'jr':
       return `${Math.round(v * 100)}%`;
     case 'jg':

@@ -36,6 +36,7 @@ export function CriteriaPanel({ meta, set, saved, bt, onChange, nCand }: Props) 
           const s = set[c.key];
           const note = backtestNote(c, s, bt);
           const off = rentOff && (c.key === 'jr' || c.key === 'jg');
+          const hhOff = c.key === 'hh' && !meta.kapt;
           return (
             <li key={c.key} className={s.w === 0 ? 'off' : undefined}>
               <div className="crit-h">
@@ -70,7 +71,18 @@ export function CriteriaPanel({ meta, set, saved, bt, onChange, nCand }: Props) 
                   </label>
                 )}
               </div>
-              {off ? <p className="note">전월세 자료 수집 전이라 모든 후보가 {cfg.missing_percentile}점입니다.</p> : note && <p className="note">{note}</p>}
+              {off || hhOff ? (
+                <p className="note">
+                  {off ? '전월세 자료' : '공동주택 단지 정보'} 수집 전이라 모든 후보가 {cfg.missing_percentile}점입니다.
+                </p>
+              ) : (
+                note && <p className="note">{note}</p>
+              )}
+              {c.key === 'hh' && meta.kapt && (
+                <p className="note">
+                  공동주택 단지 정보에 없는 단지(대개 의무관리 대상이 아닌 작은 단지)는 값이 없어 {cfg.missing_percentile}점입니다.
+                </p>
+              )}
             </li>
           );
         })}

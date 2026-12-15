@@ -15,6 +15,7 @@
 - deal_method   중개거래 / 직거래 / 미상(옛 자료는 구분값 없음)
 - is_direct     직거래
 - is_land_lease 토지임대부 아파트
+- bonbun, bubun, road_bonbun, road_bubun  지번 본번·부번, 도로명주소 건물 본번·부번 (정수, 단지 정보와 잇는 데 씀)
 
 전월세 정제 컬럼 (필드: docs/api_fields.md, 2026-12-14 확인)
 - apt_id        단지 ID (aptSeq, 매매와 같은 값)
@@ -110,6 +111,10 @@ def normalize_trades(raw: pd.DataFrame) -> pd.DataFrame:
     for col in ("umd_cd", "umd_name", "apt_name", "jibun", "road_name", "apt_dong"):
         if col in df.columns:
             out[col] = df[col].astype("string")
+    # 공동주택 단지 정보(K-apt)와 주소로 잇기 위한 지번·건물번호 (0 채움 문자열 → 정수)
+    for col in ("bonbun", "bubun", "road_bonbun", "road_bubun"):
+        if col in df.columns:
+            out[col] = _num(df[col], "int").astype("Int32")
     out["build_year"] = _num(df["build_year"], "int").astype("Int16")
     out["deal_date"] = _deal_date(df)
     out["deal_ym"] = (out["deal_date"].dt.year * 100 + out["deal_date"].dt.month).astype("Int32")

@@ -3,7 +3,8 @@
 파일 구성 (형식 설명: docs/data_schema.md)
 - meta.json            데이터 기준일, 계산 기준, 부대비용 기준값, 면적 그룹, 구·서울 비교 지표, 출처
 - list/{구코드}.json    목록 화면용 단위 요약 (구를 고를 때마다 그 구 파일만 읽는다)
-- detail/{구코드}.json  상세 화면용 분기·연 시계열, 기간별 중위가, 전고점, 최근 거래 내역
+- detail/{구코드}.json  상세 화면용 분기·연 시계열, 기간별 중위가, 전고점, 최근 거래 내역,
+                       단지 정보(cx: 공동주택 단지 정보와 연결된 단지만 — 세대수·동수·사용승인일·주차 등)
 
 키 이름은 파일 크기를 줄이려고 짧게 썼고, 뜻은 docs/data_schema.md에 적어 두었다.
 """
@@ -20,6 +21,10 @@ from .settings import APP_DATA_DIR, load_config, now_kst, seoul_regions
 SOURCES = [
     {"name": "국토교통부_아파트 매매 실거래가 상세 자료", "provider": "공공데이터포털(data.go.kr)", "id": "15126468"},
     {"name": "국토교통부_아파트 전월세 실거래가 자료", "provider": "공공데이터포털(data.go.kr)", "id": "15126474"},
+]
+KAPT_SOURCES = [
+    {"name": "국토교통부_공동주택 단지 목록제공 서비스", "provider": "공공데이터포털(data.go.kr)", "id": "15057332"},
+    {"name": "국토교통부_공동주택 기본 정보제공 서비스", "provider": "공공데이터포털(data.go.kr)", "id": "15058453"},
 ]
 
 
@@ -55,6 +60,33 @@ def _area_block(row, ix: pd.DataFrame | None = None, years: list[int] | None = N
     return out
 
 
+def _s(x):
+    return None if x is None or (not isinstance(x, str) and pd.isna(x)) or str(x).strip() == "" else str(x).strip()
+
+
+def _ymd(x):
+    """'20131224' → '2013-12-24' (형식이 다르면 None)."""
+    t = _s(x)
+    return f"{t[:4]}-{t[4:6]}-{t[6:8]}" if t and len(t) == 8 and t.isdigit() else None
+
+
+def complex_block(r: dict) -> dict:
+    """공동주택 단지 정보 한 단지 (상세 파일 cx). 키 뜻은 docs/data_schema.md."""
+    return {
+        "k": r["kapt_code"], "kn": _s(r.get("kapt_name")), "m": r["method"],
+        "hh": _i(r.get("hh")), "hr": _i(r.get("hh_rental")) or 0, "ho": _i(r.get("hh_own")),
+        "hf": bool(r.get("households_from_ho")) if not pd.isna(r.get("households_from_ho")) else False,
+        "dc": _i(r.get("dong_cnt")), "tf": _i(r.get("top_floor")), "ud": _ymd(r.get("use_date")),
+        # 전용면적별 세대수가 실거래 면적과 크게 어긋나는 단지는 싣지 않는다 (kapt_match.area_band_conflict)
+        "ab": None if bool(r.get("ab_conflict", False)) else [_i(r.get(c)) for c in ("hh_le60", "hh_60_85", "hh_85_135", "hh_gt135")],
+        "pk": _i(r.get("parking")),
+        "st": _s(r.get("sale_type")), "ht": _s(r.get("heat_type")), "hl": _s(r.get("hall_type")),
+        "at": _s(r.get("apt_type")), "bd": _s(r.get("builder")),
+        "sl": _s(r.get("subway_line")), "ss": _s(r.get("subway_station")), "sw": _s(r.get("subway_walk")),
+        "bw": _s(r.get("bus_walk")),
+    }
+
+
 def _dump(path: Path, obj) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
@@ -62,11 +94,18 @@ def _dump(path: Path, obj) -> int:
     return len(text.encode("utf-8"))
 
 
-def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available: bool, out_dir: Path = APP_DATA_DIR) -> dict:
-    """JSON 파일을 쓰고 파일별 크기(바이트)를 돌려준다."""
+def export_all(
+    res: dict, cfg: dict, data_range: tuple[str, str], rent_available: bool, out_dir: Path = APP_DATA_DIR,
+    complexes: pd.DataFrame | None = None, kapt_stats: dict | None = None,
+) -> dict:
+    """JSON 파일을 쓰고 파일별 크기(바이트)를 돌려준다.
+
+    complexes: 실거래 단지별 공동주택 단지 정보(kapt_match.complex_table). 없으면 세대수 등을 비워 둔다.
+    """
     units: pd.DataFrame = res["units"]
     regions = seoul_regions()
     sizes: dict[str, int] = {}
+    cx_rows = {} if complexes is None or complexes.empty else {r["apt_id"]: r for r in complexes.to_dict("records")}
 
     for sub in ("list", "detail"):
         shutil.rmtree(out_dir / sub, ignore_errors=True)
@@ -107,8 +146,11 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
         code = region["code"]
         part = units[units["sgg_cd"] == code].sort_values(["name", "area_group"])
         unit_counts[code] = len(part)
-        list_rows, details = [], {}
+        list_rows, details, cx = [], {}, {}
         for r in part.to_dict("records"):
+            c = cx_rows.get(r["apt_id"])
+            if c is not None and r["apt_id"] not in cx:
+                cx[r["apt_id"]] = complex_block(c)
             key = (r["apt_id"], r["area_group"])
             list_rows.append({
                 "id": r["apt_id"], "g": r["area_group"], "nm": r["name"], "dong": r["dong"], "b": _i(r["built"]),
@@ -119,6 +161,7 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
                 "rn": _f(r.get("rel_now"), 3), "r5": _f(r.get("rel_avg5"), 3), "r10": _f(r.get("rel_avg10"), 3),
                 "j5": _f(r.get("jr_avg5"), 4), "j10": _f(r.get("jr_avg10"), 4),
                 "lo": bool(r["low_sample"]), "ld": _date(r["last_date"]), "lp": _i(r["last_price"]),
+                "hh": _i(c.get("hh")) if c is not None else None,
             })
             details[f"{r['apt_id']}|{r['area_group']}"] = {
                 "jibun": r["jibun"], "road": r["road"],
@@ -130,7 +173,7 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
             }
         base = {"code": code, "name": region["name"], "as_of": _date(res["as_of"])}
         sizes[f"list/{code}.json"] = _dump(out_dir / "list" / f"{code}.json", {**base, "units": list_rows})
-        sizes[f"detail/{code}.json"] = _dump(out_dir / "detail" / f"{code}.json", {**base, "units": details})
+        sizes[f"detail/{code}.json"] = _dump(out_dir / "detail" / f"{code}.json", {**base, "units": details, "cx": cx})
 
     gu = res["gu"]
     meta = {
@@ -159,7 +202,11 @@ def export_all(res: dict, cfg: dict, data_range: tuple[str, str], rent_available
             for code in gu.index
         },
         "history": {k: v for k, v in cfg.get("history", {}).items()},
-        "sources": SOURCES,
+        "sources": SOURCES + (KAPT_SOURCES if cx_rows else []),
     }
+    if cx_rows:
+        fetched = sorted(str(r["fetched_at"])[:10] for r in cx_rows.values() if _s(r.get("fetched_at")))
+        # 공동주택 단지 정보: 수집일 범위와 연결 통계 (kapt_match.complex_table)
+        meta["kapt"] = {"fetched": [fetched[0], fetched[-1]] if fetched else None, **(kapt_stats or {})}
     sizes["meta.json"] = _dump(out_dir / "meta.json", meta)
     return sizes

@@ -14,6 +14,8 @@ interface Props {
   unit: Unit;
   det: DetailUnit;
   gl: string;
+  /** 위에 다른 칸이 있으면 제목 위 여백 */
+  gap?: boolean;
 }
 
 /** 비율 표기: 1.12 → "+12%", 0.9 → "−10%" */
@@ -36,7 +38,7 @@ function ppmByK(w: WindowStat[], min: number): Map<number, number> {
   return out;
 }
 
-export function RelSection({ meta, gu, guName, unit, det, gl }: Props) {
+export function RelSection({ meta, gu, guName, unit, det, gl, gap }: Props) {
   const year = Number(meta.as_of.slice(0, 4));
   const minN = Number(meta.rules.min_cagr_n);
   const h = meta.history;
@@ -131,7 +133,7 @@ export function RelSection({ meta, gu, guName, unit, det, gl }: Props) {
 
   return (
     <>
-      <h2>구 안 상대 위치</h2>
+      <h2 className={gap ? 'gap' : undefined}>구 안 상대 위치</h2>
       {unit.rn != null ? (
         <p>
           최근 12개월 이 단지 {gl}의 ㎡당 가격은 {guName} 기준값 대비 <b>{rel(unit.rn)}</b>입니다.{' '}

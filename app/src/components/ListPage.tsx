@@ -1,6 +1,6 @@
 // "조건에 맞는 단지" 목록. 단위는 단지 × 전용면적 그룹. 기본 정렬은 내 기준 점수(후보 안의 상대 순위).
 import { useMemo } from 'react';
-import { area, dot, eok, pct } from '../lib/format';
+import { area, dot, eok, num, pct } from '../lib/format';
 import type { Afford, Match, SortKey } from '../lib/recommend';
 import { aptHash } from '../lib/route';
 import type { CritSettings } from '../lib/score';
@@ -37,6 +37,7 @@ function Row({ m, label, rent, price, p }: { m: Match; label: string; rent: bool
         <div className="r2">
           <span>
             {u.guName} {u.dong} · {label} {area(u.amin, u.amax)} · {u.b ? `${u.b}년` : '준공 미상'}
+            {u.hh ? ` · ${num(u.hh)}세대` : ''}
           </span>
           {m.score != null && <span className="fit">내 기준 {Math.round(m.score)}점</span>}
         </div>
@@ -76,6 +77,7 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
     ['c5', '5년 연평균 상승률 높은 순', true],
     ['c10', '10년 연평균 상승률 높은 순', true],
     ['n', '최근 거래 많은 순', true],
+    ['hh', meta.kapt ? '세대수 많은 순' : '세대수 순 (단지 정보 수집 후)', meta.kapt != null],
     ['jr', meta.rent_available ? '전세가율 높은 순' : '전세가율 순 (전월세 수집 후)', meta.rent_available],
   ];
 

@@ -1,0 +1,38 @@
+# 공동주택 단지 정보 수집 설정 (2차 기획 2단계: 세대수 등)
+# 출처: 공공데이터포털. 2026-12-15 활용신청 승인 뒤 응답 확인(JSON). 자세한 내용은 docs/phase2_sources.md
+
+apis:
+  list:
+    title: 국토교통부_공동주택 단지 목록제공 서비스 (시군구별 단지 목록)
+    data_go_kr_id: "15057332"
+    url: https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4
+  basic:
+    title: 국토교통부_공동주택 기본 정보제공 서비스 (기본 정보)
+    data_go_kr_id: "15058453"
+    url: https://apis.data.go.kr/1613000/AptBasisInfoServiceV6/getAphusBassInfoV6
+  detail:
+    title: 국토교통부_공동주택 기본 정보제공 서비스 (상세 정보)
+    data_go_kr_id: "15058453"
+    url: https://apis.data.go.kr/1613000/AptBasisInfoServiceV6/getAphusDtlInfoV6
+
+request:
+  list_num_of_rows: 1000   # 2026-12-15 확인: 성북구 148개 단지를 한 번에 수신, 2쪽 요청(100건씩)도 정상
+  timeout_sec: 60
+  delay_sec: 0.2           # 워커마다 호출 사이 대기(초)
+  workers: 4
+  max_retries: 5
+  backoff_base_sec: 2
+
+quota:
+  # 개발계정 하루 10,000회. 기본·상세 정보는 한 서비스(AptBasisInfoServiceV6)라서
+  # 한도를 서비스 단위로 함께 센다고 보고(보수적) 둘을 합쳐 관리한다.
+  daily_limit_per_service: 10000
+  reserve_calls: 300
+  services:
+    list: kapt_list
+    basic: kapt_info
+    detail: kapt_info
+
+refresh:
+  # 단지 정보는 자주 바뀌지 않으므로 이 기간이 지난 것만 다시 받는다
+  max_age_days: 90

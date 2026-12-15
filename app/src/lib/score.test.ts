@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import meta from '../../public/data/meta.json';
-import { backtestNote, changedCount, critValue, percentiles, scoreUnits, settingsFor } from './score';
+import { backtestNote, changedCount, critText, critValue, percentiles, scoreUnits, settingsFor } from './score';
 import type { Backtest, ScoreConfig, Unit } from './types';
 
 const cfg = meta.score as unknown as ScoreConfig;
@@ -72,6 +72,12 @@ describe('기준값', () => {
     expect(critValue(u, crit('jg'), { ...s.jg, p: 10 }, 2026)).toBeCloseTo(0.2);
     expect(critValue(u, crit('rg'), { ...s.rg, p: 10 }, 2026)).toBeCloseTo(0.5);
     expect(critValue(unit({ jr: 0.6 }), crit('jg'), s.jg, 2026)).toBeNull();
+  });
+  it('세대수는 단지 정보와 이은 단지만 (0이나 없음은 값 없음)', () => {
+    expect(critValue(unit({ hh: 4509 }), crit('hh'), s.hh, 2026)).toBe(4509);
+    expect(critValue(unit({ hh: 0 }), crit('hh'), s.hh, 2026)).toBeNull();
+    expect(critValue(unit({}), crit('hh'), s.hh, 2026)).toBeNull();
+    expect(critText(crit('hh'), 4509)).toBe('4,509세대');
   });
 });
 

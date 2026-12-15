@@ -141,6 +141,21 @@ export interface Meta {
   seoul: CompareStats;
   gu: Record<string, CompareStats>;
   sources: Source[];
+  /** 공동주택 단지 정보: 수집일 범위와 실거래 단지 연결 통계 (자료가 없으면 없음) */
+  kapt?: KaptStats;
+}
+
+export interface KaptStats {
+  fetched: [string, string] | null;
+  complexes: number;
+  matched: number;
+  methods: Record<string, number>;
+  with_households: number;
+  /** 전용면적별 세대수가 실거래 면적과 크게 어긋나 싣지 않은 단지 수 */
+  area_conflicts?: number;
+  recent_complexes?: number;
+  recent_with_households?: number;
+  recent_trade_share?: number | null;
 }
 
 /** 목록 단위 = 단지 × 면적 그룹 */
@@ -173,6 +188,8 @@ export interface ListUnit {
   lo: boolean;
   ld: string;
   lp: number;
+  /** 세대수 (공동주택 단지 정보, 같은 도로명주소의 임대 포함). 단지 정보와 잇지 못한 단지는 null */
+  hh?: number | null;
 }
 
 /** 앱 안에서 쓰는 단위: 목록 파일의 구 코드와 이름을 붙인다 */
@@ -218,9 +235,44 @@ export interface DetailUnit {
   tr: Trade[];
 }
 
+/** 공동주택 단지 정보 (국토교통부 공동주택관리정보시스템, 관리사무소가 입력한 값 포함) */
+export interface ComplexInfo {
+  /** 단지코드, 단지 정보상 이름, 실거래 단지와 이은 방법 (road 도로명주소 / jibun 지번 / bonbun 본번+이름 / name 이름+준공연도) */
+  k: string;
+  kn: string | null;
+  m: 'road' | 'jibun' | 'bonbun' | 'name';
+  /** 세대수 (임대 포함), 더한 임대 세대수, 이 단지로 등록된 세대수 */
+  hh: number | null;
+  hr: number;
+  ho: number | null;
+  /** 세대수가 0으로 등록돼 호수를 세대수로 쓴 단지 */
+  hf?: boolean;
+  /** 동수, 최고층, 사용승인일 */
+  dc: number | null;
+  tf: number | null;
+  ud: string | null;
+  /** 전용면적별 세대수 [60㎡ 이하, 60~85, 85~135, 135 초과]. 실거래 면적과 크게 어긋나 싣지 않은 단지는 null */
+  ab: (number | null)[] | null;
+  /** 주차대수 (지상 + 지하) */
+  pk: number | null;
+  /** 분양형태, 난방방식, 복도유형, 단지분류, 시공사 */
+  st: string | null;
+  ht: string | null;
+  hl: string | null;
+  at: string | null;
+  bd: string | null;
+  /** 지하철 노선·역·도보 시간 구간, 버스정류장 도보 시간 구간 (관리사무소 입력) */
+  sl: string | null;
+  ss: string | null;
+  sw: string | null;
+  bw: string | null;
+}
+
 export interface DetailFile {
   code: string;
   name: string;
   as_of: string;
   units: Record<string, DetailUnit>;
+  /** 단지(apt_id)별 공동주택 단지 정보 (이은 단지만) */
+  cx?: Record<string, ComplexInfo>;
 }
