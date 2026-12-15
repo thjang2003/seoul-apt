@@ -97,6 +97,16 @@ table, .num, .price, .big, .v, input { font-variant-numeric: tabular-nums; }
 .costs .sum dt { color: var(--ink); font-weight: 600; }
 .costs .sum dd { font-weight: 600; }
 .assume { margin-top: 14px; }
+/* 대출 한도 내역: 부제는 줄을 바꿔 좁은 화면에서도 넘치지 않게 */
+.costs.loan dt span { display: block; white-space: normal; font-size: 13px; }
+.costs.loan dt em { font-style: normal; font-weight: 600; color: var(--ink); }
+.costs.loan .bind dd { font-weight: 600; }
+details.basis { margin-top: 6px; }
+details.basis ul { margin: 0 0 6px; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; color: var(--ink2); max-width: 80ch; }
+.ctrl .wrap > .seg { display: flex; width: 100%; max-width: 440px; }
+.ctrl .wrap > .seg button { flex: 1; font-weight: 600; }
+fieldset > .seg { display: flex; width: 100%; max-width: 440px; }
+fieldset > .seg button { flex: 1; min-width: 0; padding: 0 8px; }
 
 /* 입력 */
 .ctrl .wrap { display: grid; gap: 26px; }

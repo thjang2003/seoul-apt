@@ -9,7 +9,7 @@ const ok = (v: number | null | undefined): v is number => v != null && Number.is
 /** 정수 천 단위 쉼표 */
 export const num = (v: number | null | undefined) => (ok(v) ? nf.format(Math.round(v)) : '—');
 
-/** 만원 → "12억 5,000만원", "12억원", "9,500만원" */
+/** 만원 → "12억 5,000만원", "12억원", "9,500만원", "0원" */
 export function won(man: number | null | undefined): string {
   if (!ok(man)) return '—';
   const v = Math.round(man);
@@ -17,6 +17,7 @@ export function won(man: number | null | undefined): string {
   const a = Math.abs(v);
   const e = Math.floor(a / 10000);
   const r = a % 10000;
+  if (a === 0) return '0원';
   if (e === 0) return `${sign}${nf.format(r)}만원`;
   return `${sign}${e}억${r ? ` ${nf.format(r)}만` : ''}원`;
 }

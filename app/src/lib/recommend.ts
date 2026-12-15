@@ -1,7 +1,8 @@
 // "조건에 맞는 단지" 고르기와 정렬. 매수 권유가 아니라 예산·가격대 조건에 맞는지만 따진다.
-import { maxAffordable } from './costs';
+import { maxAffordable, totalNeed } from './costs';
+import { loanLimits, maxAffordableWithLoan, type LoanInput, type LoanLimits } from './loan';
 import type { Part, Scored } from './score';
-import type { Costs, Unit } from './types';
+import type { Costs, LoanConfig, Unit } from './types';
 
 export type SortKey = 'score' | 'fit' | 'c5' | 'c10' | 'n' | 'jr' | 'hh';
 
@@ -19,9 +20,14 @@ export interface Filters {
 
 /** 예산과 면적 구분별 매수 가능 최대 가격 (전용 85㎡ 초과는 농어촌특별세가 붙어 조금 낮다) */
 export interface Afford {
+  /** 현금 + 대출 (연소득으로 계산하면 85㎡ 이하 최대 가격에서의 대출 한도를 더한 값) */
   budget: number;
   small: number | null;
   large: number | null;
+  /** 연소득으로 계산한 경우: 85㎡ 이하 최대 가격에서의 대출 한도 내역 */
+  loan?: LoanLimits;
+  /** 연소득으로 계산한 경우: 85㎡ 이하 최대 가격에 사는 데 필요한 대출(한도 이하) */
+  need?: number;
 }
 
 export interface Match {
@@ -42,6 +48,17 @@ export function affordability(budget: number, costs: Costs): Afford {
     small: maxAffordable(budget, lim, costs),
     large: maxAffordable(budget, lim + 1, costs),
   };
+}
+
+/** 연소득으로 대출 한도를 계산할 때: 대출 한도가 가격에 따라 달라지므로 가격마다 한도를 다시 구한다 */
+export function affordabilityWithLoan(cash: number, inp: LoanInput, cfg: LoanConfig, costs: Costs): Afford {
+  const lim = costs.acquisition_tax.rural_special_area_over;
+  const small = maxAffordableWithLoan(cash, lim, inp, cfg, costs);
+  const large = maxAffordableWithLoan(cash, lim + 1, inp, cfg, costs);
+  if (small == null) return { budget: Math.max(0, cash), small, large };
+  const loan = loanLimits(small, inp, cfg);
+  const need = Math.min(loan.loan, Math.max(0, totalNeed(small, lim, costs) - Math.max(0, cash)));
+  return { budget: Math.max(0, cash) + loan.loan, small, large, loan, need };
 }
 
 /** 최근 12개월 거래 중 가장 넓은 전용면적이 85㎡를 넘으면 85㎡ 초과로 본다(보수적으로) */

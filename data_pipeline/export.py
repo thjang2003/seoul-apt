@@ -193,6 +193,7 @@ def export_all(
         "counts": res["counts"],
         "rent_available": rent_available,
         "costs": load_config("costs"),
+        "loan": load_config("loan"),  # 대출 한도 추정 기준값 (config/loan.yaml, 내 조건으로 찾기 → 연소득으로 계산)
         "area_groups": load_config("area_groups")["groups"],
         "score": load_config("score"),  # 내 기준 점수 기본 가중치·방향 (config/score.yaml)
         "regions": [{**r, "units": unit_counts.get(r["code"], 0)} for r in regions],

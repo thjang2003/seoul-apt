@@ -16,6 +16,7 @@
 | `counts` | 전체 거래 수, 집계에 쓴 거래 수, 해제·직거래·토지임대부·유형 미상 건수 |
 | `rent_available` | 전월세 자료 수집 여부 (전세가율 표시 여부) |
 | `costs` | 부대비용 기준값 (`config/costs.yaml` 그대로) |
+| `loan` | 대출 한도 추정 기준값 (`config/loan.yaml` 그대로, v0.6~): `ltv`(`general`·`first_home`), `cap.brackets`(시가 `up_to` 이하 → 한도 `cap`, `up_to`가 null이면 그 이상 전체), `dsr`(`limit`, `max_years`, `repayment`, `stress.rate`(%p)·`stress.types`(`key`·`label`·`ratio`)), `rate`(`default` 연 %, `basis`), `assumption`, `checked_at`, `notes`. 항목마다 `title`·`source`. 계산은 `docs/metrics.md` 5-1 |
 | `area_groups` | 면적 그룹 (`config/area_groups.yaml` 그대로) |
 | `regions` | `[{code, name, units}]` 구별 목록 단위 수 |
 | `seoul`, `gu[code]` | 비교 지표. `n`·`ppm`: 최근 12개월 거래 수·㎡당 중위가(모든 면적). `n5`·`ppm5`, `n10`·`ppm10`: 5·10년 전 창의 같은 값(참고용).<br>`c1`·`c2`·`c3`(1·2·3년 누적 변화), `c5`·`c10`(연평균 상승률): **같은 단지끼리** 비교한 상승 배수의 중위값으로 계산 (`docs/metrics.md` 4-1)<br>`ix`: `[[k, g_k, 단위 수], ...]` 같은 단지 기준 상승 배수(k년 전 창 → 최근 창). 단위 수가 `history.min_index_units` 미만이면 `g_k`는 null |

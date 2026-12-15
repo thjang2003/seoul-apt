@@ -9,7 +9,7 @@ describe('금액 표기', () => {
     [125000, '12억 5,000만원'],
     [120000, '12억원'],
     [9500, '9,500만원'],
-    [0, '0만원'],
+    [0, '0원'],
     [-2500, '−2,500만원'],
   ])('won(%i) = %s', (v, s) => expect(won(v)).toBe(s));
   it('값이 없으면 대시', () => expect(won(null)).toBe('—'));
@@ -103,6 +103,24 @@ describe('저장된 입력값 검사', () => {
     expect(s.pmin).toBe(60000);
     expect(s.pmax).toBeNull();
     expect(s.crit).toEqual({ chg: { w: 3, dir: 'low', p: 2 }, age: { w: 3 } });
+  });
+  it('대출 입력: 없으면 직접 입력·기본 금리, 이상한 값은 버린다', () => {
+    const d = sanitize({})!;
+    expect(d.lmode).toBe('direct');
+    expect(d.rate).toBeNull();
+    expect(d.rtype).toBe('variable');
+    expect(d.years).toBe(30);
+    expect(d.first).toBe(false);
+    const s = sanitize({ lmode: 'income', income: 8000.4, debt: -3, rate: 4.987, rtype: 'evil', years: 0, first: 'yes' })!;
+    expect(s.lmode).toBe('income');
+    expect(s.income).toBe(8000);
+    expect(s.debt).toBe(0);
+    expect(s.rate).toBe(4.99);
+    expect(s.rtype).toBe('variable');
+    expect(s.years).toBe(30);
+    expect(s.first).toBe(false);
+    expect(sanitize({ rate: 31 })!.rate).toBeNull();
+    expect(sanitize({ rtype: 'periodic', first: true })!.rtype).toBe('periodic');
   });
 });
 

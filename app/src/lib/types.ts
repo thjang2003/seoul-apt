@@ -45,6 +45,28 @@ export interface Costs {
   };
 }
 
+/** 금리 유형 (스트레스 금리를 반영하는 비율이 다르다) */
+export type RateType = 'variable' | 'mixed' | 'periodic';
+
+/** 대출 한도 추정 기준값 (config/loan.yaml). 금액은 만원, 금리는 연 % */
+export interface LoanConfig {
+  assumption: string;
+  checked_at: string;
+  ltv: { title: string; source: string; general: number; first_home: number };
+  /** 시가가 up_to 이하인 첫 구간의 한도. up_to가 null이면 그 이상 전체 */
+  cap: { title: string; source: string; brackets: { up_to: number | null; cap: number }[] };
+  dsr: {
+    title: string;
+    source: string;
+    limit: number;
+    max_years: number;
+    repayment: string;
+    stress: { title: string; source: string; rate: number; types: { key: RateType; label: string; ratio: number }[] };
+  };
+  rate: { title: string; source: string; basis: string; default: number };
+  notes: string[];
+}
+
 export interface AreaGroup {
   key: string;
   label: string;
@@ -136,6 +158,8 @@ export interface Meta {
   counts: Record<string, number>;
   rent_available: boolean;
   costs: Costs;
+  /** 대출 한도 추정 기준값 (v0.6부터, 옛 자료에는 없음) */
+  loan?: LoanConfig;
   area_groups: AreaGroup[];
   regions: Region[];
   seoul: CompareStats;

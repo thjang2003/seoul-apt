@@ -1,11 +1,15 @@
 // 시작 화면: 찾기 방식(가격대로 찾기 / 내 조건으로 찾기), 가격 표시와 분포 눈금자, 그 아래 입력.
+// 내 조건으로 찾기는 대출 금액을 직접 넣거나, 연소득으로 LTV·집값 구간 한도·DSR 중 가장 작은 값을 계산한다.
+import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
-import { eok, won } from '../lib/format';
+import { eok, pct, won } from '../lib/format';
+import { termYears } from '../lib/loan';
 import type { Afford, Match, Mode } from '../lib/recommend';
-import type { Inputs } from '../lib/storage';
-import type { Meta, Unit } from '../lib/types';
+import type { Inputs, LoanMode } from '../lib/storage';
+import type { Meta, RateType, Unit } from '../lib/types';
 import { BudgetScale } from './BudgetScale';
 import { CostList } from './CostList';
+import { LoanList } from './LoanList';
 import { Seg } from './Seg';
 
 interface Props {
@@ -23,6 +27,11 @@ interface Props {
 export const MODES: [Mode, string][] = [
   ['price', '가격대로 찾기'],
   ['budget', '내 조건으로 찾기'],
+];
+
+const LMODES: [LoanMode, string][] = [
+  ['direct', '대출 직접 입력'],
+  ['income', '연소득으로 계산'],
 ];
 
 function MoneyField({
@@ -61,6 +70,97 @@ function MoneyField({
   );
 }
 
+/** 금리(연 %) 입력: "4." 같은 입력 중간 상태를 지키려고 글자를 따로 들고 있는다 */
+function RateField({
+  id,
+  label,
+  value,
+  placeholder,
+  hint,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number | null;
+  placeholder: string;
+  hint: string;
+  onChange: (v: number | null) => void;
+}) {
+  const [text, setText] = useState(value != null ? String(value) : '');
+  useEffect(() => {
+    setText((t) => {
+      if (value == null) return t === '' || !Number.isFinite(Number(t)) ? t : '';
+      return Number(t) === value ? t : String(value);
+    });
+  }, [value]);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="inp">
+        <input
+          id={id}
+          inputMode="decimal"
+          autoComplete="off"
+          enterKeyHint="done"
+          placeholder={placeholder}
+          value={text}
+          onChange={(e) => {
+            let s = e.target.value.replace(/[^0-9.]/g, '');
+            const i = s.indexOf('.');
+            if (i >= 0) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/\./g, '').slice(0, 2);
+            s = s.slice(0, 5);
+            setText(s);
+            const v = Number(s);
+            onChange(s === '' || !Number.isFinite(v) ? null : Math.min(v, 30));
+          }}
+        />
+        <span className="unit">%</span>
+      </div>
+      <p className="hint">{hint}</p>
+    </div>
+  );
+}
+
+/** 정수 입력 (단위 표시) */
+function IntField({
+  id,
+  label,
+  value,
+  unit,
+  hint,
+  max,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  unit: string;
+  hint: string;
+  max: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="inp">
+        <input
+          id={id}
+          inputMode="numeric"
+          autoComplete="off"
+          enterKeyHint="done"
+          value={value ? String(value) : ''}
+          onChange={(e) => {
+            const d = e.target.value.replace(/[^0-9]/g, '').slice(0, 2);
+            onChange(d ? Math.min(Number(d), max) : 0);
+          }}
+        />
+        <span className="unit">{unit}</span>
+      </div>
+      <p className="hint">{hint}</p>
+    </div>
+  );
+}
+
 function YearField({ id, label, value, onChange }: { id: string; label: string; value: number | null; onChange: (v: number | null) => void }) {
   return (
     <input
@@ -90,6 +190,12 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   const costs = meta.costs;
   const lim = costs.acquisition_tax.rural_special_area_over;
   const price = inp.mode === 'price';
+  const lc = meta.loan;
+  // 연소득으로 계산: 내 조건으로 찾기 + 기준값이 있는 자료(v0.6~)일 때만
+  const loanOn = !price && inp.lmode === 'income' && lc != null;
+  const rateNow = inp.rate ?? lc?.rate.default ?? 0;
+  const rtypes: [RateType, string][] = lc ? lc.dsr.stress.types.map((x) => [x.key, x.label]) : [];
+  const rtypeNow = lc?.dsr.stress.types.find((x) => x.key === inp.rtype) ?? lc?.dsr.stress.types[0];
   const shownMax = price ? inp.pmax : afford.small;
   const b = shownMax != null && shownMax > 0 ? costBreakdown(shownMax, lim, costs) : null;
   const nComplex = new Set(matches.map((m) => m.u.id)).size;
@@ -109,7 +215,7 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   if (!inp.gus.length) why = '희망 지역을 1곳 이상 고르세요.';
   else if (price && inp.pmin == null && inp.pmax == null) why = '찾을 가격대를 입력하세요.';
   else if (price && inp.pmin != null && inp.pmax != null && inp.pmin > inp.pmax) why = '최소 가격이 최대 가격보다 큽니다.';
-  else if (!price && afford.small == null) why = '보유 현금과 대출 가능 금액을 입력하세요.';
+  else if (!price && afford.small == null) why = loanOn ? '보유 현금과 연소득을 입력하세요.' : '보유 현금과 대출 가능 금액을 입력하세요.';
   else if (pending.length) why = '단지 자료를 불러오는 중입니다.';
   const ready = !why;
 
@@ -155,7 +261,9 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
                 </p>
                 <p className="big">{won(afford.small)}</p>
                 <p className="sub2">
-                  85㎡ 초과는 {won(afford.large)} · 예산(현금+대출) {won(afford.budget)}
+                  {loanOn
+                    ? `85㎡ 초과는 ${won(afford.large)} · 현금 ${won(inp.cash)} + 대출 한도 ${won(afford.loan?.loan ?? 0)}`
+                    : `85㎡ 초과는 ${won(afford.large)} · 예산(현금+대출) ${won(afford.budget)}`}
                 </p>
               </>
             )}
@@ -168,9 +276,43 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
             range={price ? [inp.pmin, inp.pmax] : undefined}
           />
           {b && <CostList b={b} />}
+          {loanOn && lc && afford.loan && <LoanList l={afford.loan} need={afford.need ?? 0} cfg={lc} rate={rateNow} income={inp.income} debt={inp.debt} />}
           <p className="note assume">
             {costs.assumption} 가정 · 85㎡ 초과는 농어촌특별세 0.2%가 더 붙습니다 · 세율·요율 확인일 {costs.checked_at}
           </p>
+          {loanOn && lc && (
+            <>
+              <p className="note">
+                대출 한도는 규제 기준으로 계산한 추정치이며, 실제 한도는 은행 심사(신용, 소득 인정 방식, 상품)에 따라 다릅니다.
+                특정 대출상품을 안내하지 않습니다. {lc.assumption} 가정 · 기준 확인일 {lc.checked_at}
+              </p>
+              <details className="opts basis">
+                <summary>대출 한도 계산 기준</summary>
+                <ul>
+                  <li>
+                    {lc.ltv.title}: 일반 {pct(lc.ltv.general, 0, false)}, 생애최초 {pct(lc.ltv.first_home, 0, false)} · {lc.ltv.source}
+                  </li>
+                  <li>
+                    {lc.cap.title}: {lc.cap.source}
+                  </li>
+                  <li>
+                    {lc.dsr.title}: 연소득의 {pct(lc.dsr.limit, 0, false)} 안에서 기존 대출과 새 대출의 연간 원리금을 갚을 수 있는 금액
+                    ({lc.dsr.repayment}, 최장 {lc.dsr.max_years}년) · {lc.dsr.source}
+                  </li>
+                  <li>
+                    {lc.dsr.stress.title}: DSR을 계산할 때만 금리에 {lc.dsr.stress.rate.toFixed(1)}%p ×{' '}
+                    {lc.dsr.stress.types.map((x) => `${x.label} ${pct(x.ratio, 0, false)}`).join(', ')}를 더합니다 · {lc.dsr.stress.source}
+                  </li>
+                  <li>
+                    {lc.rate.title} {lc.rate.default}%: {lc.rate.source}
+                  </li>
+                  {lc.notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              </details>
+            </>
+          )}
         </div>
       </section>
 
@@ -183,10 +325,75 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
               <MoneyField id="pmax" label="최대 가격" value={inp.pmax} onChange={(v) => update({ pmax: v })} empty="비우면 제한 없음" />
             </div>
           ) : (
-            <div className="money">
-              <MoneyField id="cash" label="보유 현금" value={inp.cash} onChange={(v) => update({ cash: v ?? 0 })} />
-              <MoneyField id="loan" label="대출 가능 금액" value={inp.loan} onChange={(v) => update({ loan: v ?? 0 })} />
-            </div>
+            <>
+              {lc && <Seg label="대출 금액 입력 방식" value={inp.lmode} onChange={(v) => update({ lmode: v })} options={LMODES} />}
+              {!loanOn ? (
+                <div className="money">
+                  <MoneyField id="cash" label="보유 현금" value={inp.cash} onChange={(v) => update({ cash: v ?? 0 })} />
+                  <MoneyField id="loan" label="대출 가능 금액" value={inp.loan} onChange={(v) => update({ loan: v ?? 0 })} />
+                </div>
+              ) : (
+                lc && (
+                  <>
+                    <div className="money">
+                      <MoneyField id="cash" label="보유 현금" value={inp.cash} onChange={(v) => update({ cash: v ?? 0 })} />
+                      <MoneyField
+                        id="income"
+                        label="연소득 (대출받는 사람)"
+                        value={inp.income}
+                        onChange={(v) => update({ income: v ?? 0 })}
+                        empty="세전 연소득을 만원 단위로"
+                      />
+                      <MoneyField
+                        id="debt"
+                        label="기존 대출의 연간 원리금"
+                        value={inp.debt}
+                        onChange={(v) => update({ debt: v ?? 0 })}
+                        empty="신용대출·할부 등이 없으면 비워 두세요"
+                      />
+                    </div>
+                    <div className="money">
+                      <RateField
+                        id="rate"
+                        label="금리"
+                        value={inp.rate}
+                        placeholder={String(lc.rate.default)}
+                        hint={`${inp.rate == null ? '비우면' : '기본값'} ${lc.rate.default}% · ${lc.rate.basis}`}
+                        onChange={(v) => update({ rate: v })}
+                      />
+                      <IntField
+                        id="years"
+                        label="만기"
+                        value={inp.years}
+                        unit="년"
+                        max={50}
+                        hint={
+                          termYears(inp.years, lc) !== inp.years
+                            ? `${termYears(inp.years, lc)}년으로 계산합니다 (서울은 최장 ${lc.dsr.max_years}년)`
+                            : `서울(규제지역)은 최장 ${lc.dsr.max_years}년`
+                        }
+                        onChange={(v) => update({ years: v })}
+                      />
+                    </div>
+                    <fieldset>
+                      <legend>금리 유형</legend>
+                      <Seg label="금리 유형" value={inp.rtype} onChange={(v) => update({ rtype: v })} options={rtypes} />
+                      {rtypeNow && (
+                        <p className="hint">
+                          DSR을 계산할 때 스트레스 금리 {(lc.dsr.stress.rate * rtypeNow.ratio).toFixed(1)}%p를 더합니다 ({rtypeNow.label}{' '}
+                          {pct(rtypeNow.ratio, 0, false)} 반영)
+                        </p>
+                      )}
+                    </fieldset>
+                    <label className="chk">
+                      <input type="checkbox" checked={inp.first} onChange={(e) => update({ first: e.target.checked })} />
+                      생애최초 주택 구입 (LTV {pct(lc.ltv.first_home, 0, false)}, 6개월 안에 전입)
+                    </label>
+                    {inp.first && <p className="hint">부대비용에는 생애최초 취득세 감면을 넣지 않았습니다(감면 전 금액으로 계산).</p>}
+                  </>
+                )
+              )}
+            </>
           )}
 
           <fieldset>

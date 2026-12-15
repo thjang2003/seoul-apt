@@ -1,6 +1,10 @@
 // 입력값을 브라우저에 기억한다. 저장소를 못 쓰는 환경(일부 미리보기 창)에서는 조용히 넘어간다.
 import type { Filters, Mode, SortKey } from './recommend';
 import type { SavedSettings } from './score';
+import type { RateType } from './types';
+
+/** 대출 금액: 직접 입력(direct) / 연소득으로 계산(income) */
+export type LoanMode = 'direct' | 'income';
 
 export interface Inputs extends Filters {
   /** 찾기 방식: 가격대로 찾기 / 내 조건으로 찾기 */
@@ -8,8 +12,22 @@ export interface Inputs extends Filters {
   gus: string[];
   /** 보유 현금(만원) */
   cash: number;
-  /** 대출 가능 금액(만원) */
+  /** 대출 가능 금액(만원, 직접 입력) */
   loan: number;
+  /** 대출 금액을 직접 넣을지, 연소득으로 계산할지 */
+  lmode: LoanMode;
+  /** 연소득(만원) */
+  income: number;
+  /** 기존 대출의 연간 원리금 상환액(만원) */
+  debt: number;
+  /** 금리(연 %). null이면 meta.loan의 기본 금리 */
+  rate: number | null;
+  /** 금리 유형 (스트레스 금리 반영 비율) */
+  rtype: RateType;
+  /** 만기(년). 계산할 때 설정의 최장 만기를 넘지 않게 줄인다 */
+  years: number;
+  /** 생애최초 주택 구입 */
+  first: boolean;
   /** 가격대(만원). 비우면 제한 없음 */
   pmin: number | null;
   pmax: number | null;
@@ -24,6 +42,13 @@ export const SAMPLE: Inputs = {
   gus: ['11290', '11350', '11440'],
   cash: 30000,
   loan: 40000,
+  lmode: 'direct',
+  income: 0,
+  debt: 0,
+  rate: null,
+  rtype: 'variable',
+  years: 30,
+  first: false,
   pmin: 60000,
   pmax: 90000,
   groups: [],
@@ -37,6 +62,11 @@ export const SAMPLE: Inputs = {
 const KEY = 'seoul-apt-budget:v2';
 const OLD_KEYS = ['seoul-apt-budget:v1'];
 const SORTS: SortKey[] = ['score', 'fit', 'c5', 'c10', 'n', 'jr', 'hh'];
+const RTYPES: RateType[] = ['variable', 'mixed', 'periodic'];
+
+/** 금리(연 %)는 0~30, 소수 둘째 자리까지 */
+const rateOf = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 30 ? Math.round(v * 100) / 100 : null;
 
 const int = (v: unknown, max: number): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), max) : null;
@@ -71,6 +101,14 @@ export function sanitize(raw: unknown): Inputs | null {
     gus: strs(r.gus, /^\d{5}$/),
     cash: int(r.cash, 99_999_999) ?? 0,
     loan: int(r.loan, 99_999_999) ?? 0,
+    lmode: r.lmode === 'income' ? 'income' : 'direct',
+    income: int(r.income, 99_999_999) ?? 0,
+    debt: int(r.debt, 99_999_999) ?? 0,
+    rate: rateOf(r.rate),
+    rtype: RTYPES.includes(r.rtype as RateType) ? (r.rtype as RateType) : 'variable',
+    // 비운 칸(0)이나 없는 값은 최장 만기(30년)로 본다 (계산도 0이면 최장 만기를 쓴다)
+    years: int(r.years, 50) || 30,
+    first: r.first === true,
     pmin: int(r.pmin, 99_999_999),
     pmax: int(r.pmax, 99_999_999),
     groups: strs(r.groups, /^[0-9A-Za-z]{1,8}$/),

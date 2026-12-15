@@ -5,7 +5,7 @@ import { Footer } from './components/Footer';
 import { Home } from './components/Home';
 import { ListPage } from './components/ListPage';
 import { loadBacktest, loadList, loadMeta } from './lib/data';
-import { affordability, filterUnits, matchRange, matchUnits, sortMatches, withScores } from './lib/recommend';
+import { affordability, affordabilityWithLoan, filterUnits, matchRange, matchUnits, sortMatches, withScores } from './lib/recommend';
 import { parseHash, type Route } from './lib/route';
 import { scoreUnits, settingsFor } from './lib/score';
 import { SAMPLE, loadInputs, saveInputs, type Inputs } from './lib/storage';
@@ -89,8 +89,16 @@ export default function App() {
     listY.current = 0;
   };
 
-  const budget = inp.cash + inp.loan;
-  const afford = useMemo(() => (meta ? affordability(budget, meta.costs) : null), [meta, budget]);
+  // 내 조건으로 찾기: 대출을 직접 넣으면 현금 + 대출이 예산, 연소득으로 계산하면 가격마다 대출 한도를 다시 구한다
+  const { cash, loan, lmode, income, debt, rate, rtype, years, first } = inp;
+  const afford = useMemo(() => {
+    if (!meta) return null;
+    if (lmode === 'income' && meta.loan) {
+      const li = { income, debt, rate: rate ?? meta.loan.rate.default, rtype, years, first };
+      return affordabilityWithLoan(cash, li, meta.loan, meta.costs);
+    }
+    return affordability(cash + loan, meta.costs);
+  }, [meta, cash, loan, lmode, income, debt, rate, rtype, years, first]);
   const selUnits = useMemo(() => inp.gus.flatMap((c) => (files[c] ? unitsOf(files[c]) : [])), [inp.gus, files]);
   const filtered = useMemo(() => filterUnits(selUnits, inp), [selUnits, inp]);
   const set = useMemo(() => (meta ? settingsFor(meta.score, inp.crit) : null), [meta, inp.crit]);
