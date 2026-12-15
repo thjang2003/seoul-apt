@@ -94,6 +94,19 @@ def _dump(path: Path, obj) -> int:
     return len(text.encode("utf-8"))
 
 
+def _now_block(now_res: dict) -> dict | None:
+    """지금 기준 가격의 기준: 기준 달, 계산 기준값, 기준 달까지 12개월 같은 단지 기준 가격 변화(서울·구)."""
+    if not now_res or now_res.get("target") is None:
+        return None
+    t = int(now_res["target"])
+    ch = now_res.get("change") or {}
+    return {
+        **{k: now_res["cfg"][k] for k in ("last_trades", "max_gap_months", "index_months", "min_month_n", "target_min_n", "stale_days")},
+        "target": f"{t // 12}-{t % 12 + 1:02d}",
+        "ch12": {"seoul": _f(ch.get("seoul"), 4), "gu": {k: _f(v, 4) for k, v in (ch.get("gu") or {}).items()}},
+    }
+
+
 def export_all(
     res: dict, cfg: dict, data_range: tuple[str, str], rent_available: bool, out_dir: Path = APP_DATA_DIR,
     complexes: pd.DataFrame | None = None, kapt_stats: dict | None = None,
@@ -123,6 +136,14 @@ def export_all(
     trades = collect(
         res["recent_trades"], ["deal_date", "floor", "price", "area_m2", "deal_method"],
         lambda r: [_date(r[0]), _i(r[1]), _i(r[2]), _f(r[3], 2), method_code.get(r[4], "")],
+    )
+    # 지금 기준 가격에 쓴 거래 [계약일, 층, 거래가, 전용면적, 보정 배수] (가장 최근부터)
+    now_res = res.get("now") or {}
+    used = now_res.get("used")
+    nt = {} if used is None or used.empty else collect(
+        used.sort_values(["apt_id", "area_group", "deal_date"], ascending=[True, True, False]),
+        ["deal_date", "floor", "price", "area_m2", "factor"],
+        lambda r: [_date(r[0]), _i(r[1]), _i(r[2]), _f(r[3], 2), _f(r[4], 4)],
     )
     # 창 k별 [k, 중위가, 거래 수, ㎡당 중위가] (k=0 최근 12개월, k년 전 같은 12개월)
     wtab = collect(
@@ -161,6 +182,9 @@ def export_all(
                 "rn": _f(r.get("rel_now"), 3), "r5": _f(r.get("rel_avg5"), 3), "r10": _f(r.get("rel_avg10"), 3),
                 "j5": _f(r.get("jr_avg5"), 4), "j10": _f(r.get("jr_avg10"), 4),
                 "lo": bool(r["low_sample"]), "ld": _date(r["last_date"]), "lp": _i(r["last_price"]),
+                # 지금 기준 가격(추정)·쓴 거래 수·기준 면적·가장 최근 거래가 오래됨 (data_pipeline/now_price.py)
+                "nw": _i(r.get("now")), "nwn": _i(r.get("now_n")), "na": _f(r.get("ref_area"), 2),
+                "st": bool(r.get("stale")) if pd.notna(r.get("stale")) else False,
                 "hh": _i(c.get("hh")) if c is not None else None,
             })
             details[f"{r['apt_id']}|{r['area_group']}"] = {
@@ -170,6 +194,7 @@ def export_all(
                 "now": _i(r.get("roll_now")),
                 "jn": _i(r.get("jn")), "jt": jt.get(key, []), "jy": jy.get(key, []),
                 "q": q.get(key, []), "y": y.get(key, []), "tr": trades.get(key, []),
+                "nt": nt.get(key, []),
             }
         base = {"code": code, "name": region["name"], "as_of": _date(res["as_of"])}
         sizes[f"list/{code}.json"] = _dump(out_dir / "list" / f"{code}.json", {**base, "units": list_rows})
@@ -204,6 +229,7 @@ def export_all(
             for code in gu.index
         },
         "history": {k: v for k, v in cfg.get("history", {}).items()},
+        "now_price": _now_block(now_res),
         "sources": SOURCES + (KAPT_SOURCES if cx_rows else []),
     }
     if cx_rows:

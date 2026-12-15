@@ -1,5 +1,5 @@
 // 정적 JSON 읽기. 아티팩트처럼 하위 경로에 올려도 되도록 상대 경로로 부른다.
-import type { Backtest, DetailFile, ListFile, Meta } from './types';
+import type { Backtest, DetailFile, ListFile, Meta, NowCheck } from './types';
 
 const BASE = './data/';
 
@@ -40,12 +40,15 @@ function cached<T>(cache: Map<string, Promise<T>>, key: string, make: () => Prom
 
 const metas = new Map<string, Promise<Meta>>();
 const backtests = new Map<string, Promise<Backtest>>();
+const nowChecks = new Map<string, Promise<NowCheck>>();
 const lists = new Map<string, Promise<ListFile>>();
 const details = new Map<string, Promise<DetailFile>>();
 
 export const loadMeta = () => cached(metas, 'meta', () => fetchJson<Meta>('meta.json'));
 /** 점수 기준 검증 요약 (없어도 앱은 동작한다) */
 export const loadBacktest = () => cached(backtests, 'bt', () => fetchJson<Backtest>('backtest.json'));
+/** 지금 기준 가격 과거 검증 요약 (없어도 앱은 동작한다) */
+export const loadNowCheck = () => cached(nowChecks, 'now', () => fetchJson<NowCheck>('now_check.json'));
 export const loadList = (code: string) => cached(lists, code, () => fetchJson<ListFile>(`list/${code}.json`));
 export const loadDetail = (code: string, onProgress?: (bytes: number) => void) =>
   cached(details, code, () => fetchJson<DetailFile>(`detail/${code}.json`, onProgress));

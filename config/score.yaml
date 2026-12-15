@@ -54,7 +54,7 @@ criteria:
 
   - key: dd
     name: 전고점 대비
-    field: dd                # 4개 분기 이동 중위가 ÷ 전고점 − 1
+    field: dd                # 지금 기준 가격 ÷ 전고점(4개 분기 이동 중위가의 최댓값) − 1 (v0.8~)
     dir: low                 # 전고점보다 많이 낮을수록 — 검증 결과는 일정하지 않음(평균은 이 방향)
     weight: 2
     basis: convention

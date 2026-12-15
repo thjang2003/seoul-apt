@@ -53,6 +53,29 @@ export const shortDate = (d: string) => d.slice(2).replace(/-/g, '.');
 /** "2026-12-14" → "12월 14일" */
 export const monthDay = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
 
+/** "2026-11" → "2026년 11월" */
+export const ymLabel = (ym: string) => `${Number(ym.slice(0, 4))}년 ${Number(ym.slice(5, 7))}월`;
+
+/** 두 날짜("YYYY-MM-DD") 사이 일수 (b − a) */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+}
+
+/** a에서 b까지 꽉 찬 달 수: 2026-05-20 → 2026-12-14는 6 */
+export function monthsBetween(a: string, b: string): number {
+  const [y1, m1, d1] = a.split('-').map(Number);
+  const [y2, m2, d2] = b.split('-').map(Number);
+  return (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0);
+}
+
+/** 목록·상세 배지: 표본 적음, 마지막 거래가 오래돼 지금 기준 가격이 덜 정확함 */
+export function unitFlags(u: Pick<ListUnit, 'lo' | 'st' | 'ld'>, asOf: string): string[] {
+  const out: string[] = [];
+  if (u.lo) out.push('표본 적음');
+  if (u.st) out.push(`마지막 거래 ${monthsBetween(u.ld, asOf)}개월 전`);
+  return out;
+}
+
 /** 전용면적 범위 "84.93㎡", "59.9~84.97㎡" */
 export function area(min: number, max: number): string {
   const f = (x: number) => x.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');

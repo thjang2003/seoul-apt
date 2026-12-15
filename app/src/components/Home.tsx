@@ -237,7 +237,7 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
             <Seg label="찾기 방식" value={inp.mode} onChange={(m) => update({ mode: m })} options={MODES} />
             <p className="note">
               {price
-                ? '원하는 가격대(최근 12개월 중위 거래가)와 지역을 넣으면 그 안의 단지를 보여 줍니다.'
+                ? '원하는 가격대와 지역을 넣으면 지금 기준 가격(최근 거래를 시세 흐름에 맞춘 추정치)이 그 안인 단지를 보여 줍니다.'
                 : '보유 현금과 대출로 부대비용까지 내고 살 수 있는 최대 가격을 계산해 그 안의 단지를 보여 줍니다.'}
             </p>
           </div>
@@ -245,7 +245,7 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
             {price ? (
               <>
                 <p className="lab" id="ro-lab">
-                  찾는 가격대 · 최근 12개월 중위 거래가
+                  찾는 가격대 · 지금 기준 가격(추정)
                 </p>
                 <p className="big">{rangeText(inp.pmin, inp.pmax)}</p>
                 <p className="sub2">

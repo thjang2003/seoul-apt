@@ -89,8 +89,11 @@ def test_compute_units_core_metrics():
     assert pd.isna(a["cagr_y10"])                           # 10년 전 창 표본 2건 < 3
     assert not a["low_sample"]
     assert a["peak"] == 150_000 and quarter_label(int(a["peak_qi"])) in {"2023Q1", "2023Q2", "2023Q3", "2023Q4"}
-    # 현재(2026Q4까지 4개 분기) 이동 중위가: 100k,110k,120k → 110k → 전고점 대비 -26.7%
-    assert a["roll_now"] == 110_000 and math.isclose(a["dd"], 110_000 / 150_000 - 1)
+    # 마지막 분기(2026Q4까지 4개 분기) 이동 중위가: 100k,110k,120k → 110k (상세 표시용)
+    assert a["roll_now"] == 110_000
+    # 전고점 대비는 지금 기준 가격으로(v0.8~): 가장 최근 거래(09-01)에서 3개월 안의 2건 110k(6월)·120k(9월).
+    # 구 가격 흐름을 이 단지 하나로 추정하니 6월 → 9월 +9.1%, 6월 거래도 120k로 맞춰진다 → 120k ÷ 150k − 1 = −20%
+    assert math.isclose(a["now"], 120_000) and math.isclose(a["dd"], 120_000 / 150_000 - 1)
     b = u.loc[("B-1", "59")]
     assert b["low_sample"] and pd.isna(b["cagr_y5"]) and pd.isna(b["dd"])
 

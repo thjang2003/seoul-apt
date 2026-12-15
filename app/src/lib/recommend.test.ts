@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import meta from '../../public/data/meta.json';
-import { affordability, filterUnits, matchRange, matchUnits, sortMatches, withScores, type Filters } from './recommend';
+import { affordability, filterUnits, matchRange, matchUnits, priceOf, sortMatches, withScores, type Filters } from './recommend';
 import type { Costs, Unit } from './types';
 
 const costs = meta.costs as unknown as Costs;
@@ -121,5 +121,24 @@ describe('점수 정렬', () => {
       { score: 80, parts: [] },
     ]);
     expect(sortMatches(sc, 'score').map((m) => m.u.id)).toEqual(['c', 'a', 'b']);
+  });
+});
+
+describe('지금 기준 가격으로 찾기 (v0.8)', () => {
+  it('지금 기준 가격이 있으면 그 값, 없으면 12개월 중위가', () => {
+    expect(priceOf({ nw: 61000, med: 58000 })).toBe(61000);
+    expect(priceOf({ nw: null, med: 58000 })).toBe(58000);
+    expect(priceOf({ med: 58000 })).toBe(58000);
+  });
+  it('가격대는 지금 기준 가격으로 거른다', () => {
+    const us = [unit({ id: 'up', med: 58000, nw: 61000 }), unit({ id: 'down', med: 61000, nw: 59000 }), unit({ id: 'old', med: 60500 })];
+    expect(matchRange(us, 60000, 90000).map((m) => m.u.id)).toEqual(['up', 'old']);
+    expect(matchRange(us, 60000, 61000)[0].fit).toBe(1);
+  });
+  it('예산도 지금 기준 가격으로 견준다', () => {
+    const a = affordability(70000, costs);
+    const ms = matchUnits([unit({ id: 'up', med: a.small! - 100, nw: a.small! + 1 }), unit({ id: 'down', med: a.small! + 100, nw: a.small! })], a, costs);
+    expect(ms.map((m) => m.u.id)).toEqual(['down']);
+    expect(ms[0].fit).toBe(1);
   });
 });

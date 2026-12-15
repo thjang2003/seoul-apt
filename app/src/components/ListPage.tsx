@@ -1,7 +1,8 @@
 // "조건에 맞는 단지" 목록. 단위는 단지 × 전용면적 그룹. 기본 정렬은 내 기준 점수(후보 안의 상대 순위).
+// 가격은 지금 기준 가격(추정, v0.8~): 최근 거래를 구 가격 흐름으로 기준 달에 맞춘 값. 없으면 최근 12개월 중위가.
 import { useMemo } from 'react';
-import { area, dot, eok, groupPyeong, num, pct, unitPyeong } from '../lib/format';
-import type { Afford, Match, SortKey } from '../lib/recommend';
+import { area, dot, eok, groupPyeong, num, pct, unitFlags, unitPyeong, ymLabel } from '../lib/format';
+import { priceOf, type Afford, type Match, type SortKey } from '../lib/recommend';
 import { aptHash } from '../lib/route';
 import type { CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
@@ -23,8 +24,25 @@ interface Props {
   bt: Backtest | null;
 }
 
-function Row({ m, label, py, rent, price, p }: { m: Match; label: string; py: string; rent: boolean; price: boolean; p: number }) {
+function Row({
+  m,
+  label,
+  py,
+  rent,
+  price,
+  p,
+  asOf,
+}: {
+  m: Match;
+  label: string;
+  py: string;
+  rent: boolean;
+  price: boolean;
+  p: number;
+  asOf: string;
+}) {
   const u = m.u;
+  const flags = unitFlags(u, asOf);
   const chg = p === 1 ? u.c1 : p === 2 ? u.c2 : u.c3;
   const bar = m.score != null ? m.score / 100 : !price && m.fit != null ? m.fit : null;
   return (
@@ -32,7 +50,7 @@ function Row({ m, label, py, rent, price, p }: { m: Match; label: string; py: st
       <a className="row" href={'#' + aptHash(u.gu, u.id, u.g)}>
         <div className="r1">
           <span className="nm">{u.nm}</span>
-          <span className="price">{eok(u.med)}</span>
+          <span className="price">{eok(priceOf(u))}</span>
         </div>
         <div className="r2">
           <span>
@@ -47,7 +65,7 @@ function Row({ m, label, py, rent, price, p }: { m: Match; label: string; py: st
             {rent && u.jr != null ? ` · 전세가율 ${pct(u.jr, 0, false)}` : ''}
             {!price && m.fit != null ? ` · 예산의 ${Math.round(m.fit * 100)}%` : ''}
           </span>
-          {u.lo && <span className="badge">표본 적음</span>}
+          {flags.length > 0 && <span className="badge">{flags.join(' · ')}</span>}
         </div>
         {bar != null && (
           <div className="fitbar" aria-hidden="true">
@@ -69,12 +87,15 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
     .join('·');
   const guNames = inp.gus.map((c) => meta.regions.find((r) => r.code === c)?.name ?? c);
   const cheapest = useMemo(
-    () => (matches.length || price ? null : filtered.reduce<Unit | null>((a, u) => (a == null || u.med < a.med ? u : a), null)),
+    () => (matches.length || price ? null : filtered.reduce<Unit | null>((a, u) => (a == null || priceOf(u) < priceOf(a) ? u : a), null)),
     [matches, filtered, price],
   );
   const active = meta.score.criteria.filter((c) => set[c.key].w > 0).length;
   const p = set.chg?.p ?? 3;
   const [w0, w1] = meta.windows.recent;
+  const nb = meta.now_price;
+  // 마지막 거래가 이보다 오래되면 배지 (config/metrics.yaml now_price.stale_days)
+  const staleM = nb ? Math.round(nb.stale_days / 30.44) : null;
   const sorts: [SortKey, string, boolean][] = [
     ['score', active ? '내 기준 점수 높은 순' : '내 기준 점수 (기준을 고르세요)', active > 0],
     ['fit', price ? '가격 높은 순' : '예산에 가까운 순', true],
@@ -129,7 +150,19 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
           </div>
           <CriteriaPanel meta={meta} set={set} saved={inp.crit} bt={bt} onChange={(crit) => update({ crit })} nCand={matches.length} />
           <p className="note basis">
-            최근 12개월({dot(w0)}~{dot(w1)}) 중위 거래가가 {price ? '입력한 가격대 안' : '매수 가능 가격 이하'}인 단지·면적입니다.
+            {nb ? (
+              <>
+                가격은 <b>지금 기준 가격(추정)</b>입니다. 최근 12개월({dot(w0)}~{dot(w1)}) 거래 중 가장 최근 것(최대 {nb.last_trades}건,
+                가장 최근 거래에서 {nb.max_gap_months}개월 안)을 같은 구 아파트값 흐름으로 {ymLabel(nb.target)} 수준에 맞춘 값이며, 이
+                값이 {price ? '입력한 가격대 안' : '매수 가능 가격 이하'}인 단지·면적을 보여 줍니다. 마지막 거래가 {staleM}개월보다
+                오래된 곳은 덜 정확해 "마지막 거래 N개월 전"으로 표시합니다. 매물 호가가 아니라 실거래로 만든 추정치입니다.
+              </>
+            ) : (
+              <>
+                최근 12개월({dot(w0)}~{dot(w1)}) 중위 거래가가 {price ? '입력한 가격대 안' : '매수 가능 가격 이하'}인
+                단지·면적입니다.
+              </>
+            )}{' '}
             해제·직거래는 빼고 계산했고, 상승률은 ㎡당 중위가 기준입니다. 표본 적음은 최근 12개월 거래{' '}
             {String(meta.rules.low_sample_n)}건 미만입니다.
             {meta.rent_available &&
@@ -153,6 +186,7 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
                     rent={meta.rent_available}
                     price={price}
                     p={p}
+                    asOf={meta.as_of}
                   />
                 ))}
               </ul>
@@ -167,11 +201,14 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
               <div className="empty">
                 <h2>{price ? '가격대 안에 드는 단지가 없습니다' : '예산 안에 드는 단지가 없습니다'}</h2>
                 {price ? (
-                  <p>고른 지역과 필터에서 최근 12개월 중위가가 이 가격대에 드는 단지가 없습니다. 가격대나 지역을 넓혀 보세요.</p>
+                  <p>
+                    고른 지역과 필터에서 {nb ? '지금 기준 가격이' : '최근 12개월 중위가가'} 이 가격대에 드는 단지가 없습니다. 가격대나
+                    지역을 넓혀 보세요.
+                  </p>
                 ) : cheapest ? (
                   <p>
-                    고른 조건에서 최근 12개월 중위가가 가장 낮은 곳은 {cheapest.guName} {cheapest.nm}{' '}
-                    {labels.get(cheapest.g) ?? cheapest.g}, {eok(cheapest.med)}입니다. 지역을 늘리거나 평형·준공연도 조건을
+                    고른 조건에서 {nb ? '지금 기준 가격이' : '최근 12개월 중위가가'} 가장 낮은 곳은 {cheapest.guName} {cheapest.nm}{' '}
+                    {labels.get(cheapest.g) ?? cheapest.g}, {eok(priceOf(cheapest))}입니다. 지역을 늘리거나 평형·준공연도 조건을
                     풀어 보세요.
                   </p>
                 ) : (

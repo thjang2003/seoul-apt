@@ -174,6 +174,43 @@ export interface Meta {
   sources: Source[];
   /** 공동주택 단지 정보: 수집일 범위와 실거래 단지 연결 통계 (자료가 없으면 없음) */
   kapt?: KaptStats;
+  /** 지금 기준 가격(추정) 계산 기준 (v0.8~, config/metrics.yaml now_price) */
+  now_price?: NowBasis | null;
+}
+
+/** 지금 기준 가격 계산 기준과 기준 달까지 12개월 같은 단지 기준 가격 변화 */
+export interface NowBasis {
+  last_trades: number;
+  max_gap_months: number;
+  index_months: number;
+  min_month_n: number;
+  target_min_n: number;
+  stale_days: number;
+  /** 기준 달 "YYYY-MM" */
+  target: string;
+  ch12: { seoul: number | null; gu: Record<string, number | null> };
+}
+
+/** 지금 기준 가격 과거 검증 요약 (scripts/backtest_now_price_v1.py → now_check.json) */
+export interface CheckStat {
+  mdape: number[];
+  bias: number[];
+  within5: number[];
+  p90: number[];
+}
+export interface NowCheck {
+  generated_at: string;
+  as_of: string;
+  hold_months: number;
+  dates: string[];
+  units: number[];
+  now: CheckStat;
+  med12: CheckStat;
+  pooled: { mdape: number; p90: number };
+  /** [하한일, 상한일, 단위×시점 수, 오차 중위, 90%]: 가장 최근 거래가 (하한, 상한]일 전인 경우 */
+  by_age: [number, number, number, number | null, number | null][];
+  /** [쓴 거래 수, 단위×시점 수, 오차 중위, 90%] */
+  by_n: [number, number, number | null, number | null][];
 }
 
 export interface KaptStats {
@@ -221,6 +258,14 @@ export interface ListUnit {
   lp: number;
   /** 세대수 (공동주택 단지 정보, 같은 도로명주소의 임대 포함). 단지 정보와 잇지 못한 단지는 null */
   hh?: number | null;
+  /** 지금 기준 가격(추정, 만원): 최근 거래 몇 건을 같은 구 가격 흐름으로 기준 달에 맞춘 값 (v0.8~, 없으면 med를 쓴다) */
+  nw?: number | null;
+  /** 지금 기준 가격에 쓴 거래 수 */
+  nwn?: number | null;
+  /** 지금 기준 가격의 기준 면적: 최근 12개월 거래 전용면적의 가운데 값(㎡) */
+  na?: number | null;
+  /** 가장 최근 거래가 now_price.stale_days보다 오래됨 */
+  st?: boolean;
 }
 
 /** 앱 안에서 쓰는 단위: 목록 파일의 구 코드와 이름을 붙인다 */
@@ -245,6 +290,9 @@ export type JeonseYear = [number, number | null, number | null, number | null];
 /** [계약일, 층, 금액, 전용면적, 유형("중"|"직"|"")] */
 export type Trade = [string, number | null, number, number, string];
 
+/** [계약일, 층, 금액, 전용면적, 기준 달로 옮기는 보정 배수]: 지금 기준 가격에 쓴 거래 */
+export type NowTrade = [string, number | null, number, number, number];
+
 /** [전용면적(㎡, 내림), 매매 수, 매매 중위, 신규 전세 수, 전세 보증금 중위, 전세가율] */
 export type JeonseRow = [number, number, number, number, number, number];
 
@@ -264,6 +312,8 @@ export interface DetailUnit {
   q: [number, number, number][];
   y: [number, number, number][];
   tr: Trade[];
+  /** 지금 기준 가격에 쓴 거래 (v0.8~) */
+  nt?: NowTrade[];
 }
 
 /** 공동주택 단지 정보 (국토교통부 공동주택관리정보시스템, 관리사무소가 입력한 값 포함) */

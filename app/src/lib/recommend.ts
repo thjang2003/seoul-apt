@@ -2,7 +2,7 @@
 import { maxAffordable, totalNeed } from './costs';
 import { loanLimits, maxAffordableWithLoan, type LoanInput, type LoanLimits } from './loan';
 import type { Part, Scored } from './score';
-import type { Costs, LoanConfig, Unit } from './types';
+import type { Costs, ListUnit, LoanConfig, Unit } from './types';
 
 export type SortKey = 'score' | 'fit' | 'c5' | 'c10' | 'n' | 'jr' | 'hh';
 
@@ -34,12 +34,15 @@ export interface Match {
   u: Unit;
   /** 이 단위에 적용한 최대 가격 (내 조건: 매수 가능 최대 가격, 가격대: 입력한 최대 가격, 없으면 null) */
   max: number | null;
-  /** 중위가 ÷ 최대 가격 (1에 가까울수록 최대 가격에 가깝다) */
+  /** 지금 기준 가격 ÷ 최대 가격 (1에 가까울수록 최대 가격에 가깝다) */
   fit: number | null;
   /** 내 기준 점수 0~100 (후보 안의 상대 순위, 고른 기준이 없으면 null) */
   score: number | null;
   parts: Part[];
 }
+
+/** 비교에 쓰는 가격: 지금 기준 가격(추정). 그 값이 없는 옛 자료면 최근 12개월 중위가 */
+export const priceOf = (u: Pick<ListUnit, 'nw' | 'med'>): number => u.nw ?? u.med;
 
 export function affordability(budget: number, costs: Costs): Afford {
   const lim = costs.acquisition_tax.rural_special_area_over;
@@ -77,24 +80,26 @@ export function filterUnits(units: Unit[], f: Filters): Unit[] {
   );
 }
 
-/** 최근 12개월 중위가가 매수 가능 가격 이하인 단위 */
+/** 지금 기준 가격이 매수 가능 가격 이하인 단위 */
 export function matchUnits(units: Unit[], a: Afford, costs: Costs): Match[] {
   const out: Match[] = [];
   for (const u of units) {
     const max = maxFor(u, a, costs);
-    if (max != null && max > 0 && u.med <= max) out.push({ u, max, fit: u.med / max, score: null, parts: [] });
+    const p = priceOf(u);
+    if (max != null && max > 0 && p <= max) out.push({ u, max, fit: p / max, score: null, parts: [] });
   }
   return out;
 }
 
-/** 최근 12개월 중위가가 입력한 가격대(최소~최대, 둘 다 포함) 안인 단위. 비운 쪽은 제한 없음 */
+/** 지금 기준 가격이 입력한 가격대(최소~최대, 둘 다 포함) 안인 단위. 비운 쪽은 제한 없음 */
 export function matchRange(units: Unit[], min: number | null, max: number | null): Match[] {
   const lo = min ?? 0;
   const hi = max ?? Infinity;
   if (lo > hi) return [];
   const out: Match[] = [];
   for (const u of units) {
-    if (u.med >= lo && u.med <= hi) out.push({ u, max, fit: max ? u.med / max : null, score: null, parts: [] });
+    const p = priceOf(u);
+    if (p >= lo && p <= hi) out.push({ u, max, fit: max ? p / max : null, score: null, parts: [] });
   }
   return out;
 }
@@ -104,8 +109,8 @@ export const withScores = (ms: Match[], sc: Scored[]): Match[] => ms.map((m, i) 
 
 const KEYS: Record<SortKey, (m: Match) => number | null> = {
   score: (m) => m.score,
-  // 가격대로 찾기에서 최대 가격을 비우면 fit이 없으니 중위가로 (한 후보 묶음 안에서는 둘이 섞이지 않는다)
-  fit: (m) => m.fit ?? m.u.med,
+  // 가격대로 찾기에서 최대 가격을 비우면 fit이 없으니 지금 기준 가격으로 (한 후보 묶음 안에서는 둘이 섞이지 않는다)
+  fit: (m) => m.fit ?? priceOf(m.u),
   c5: (m) => m.u.c5,
   c10: (m) => m.u.c10,
   n: (m) => m.u.n,

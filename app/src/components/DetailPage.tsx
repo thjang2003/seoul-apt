@@ -1,16 +1,17 @@
-// 단지 상세: 핵심 수치, 가격 추이, 내 기준 점수, 이 가격에 사면, 상승률 비교, 기간별 중위가,
+// 단지 상세: 핵심 수치(지금 기준 가격과 계산 보기), 가격 추이, 내 기준 점수, 이 가격에 사면, 상승률 비교, 기간별 중위가,
 // 단지 정보(세대수 등), 구 안 상대 위치·비교 단지, 전세가율(과거 포함), 최근 거래.
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { loadDetail } from '../lib/data';
-import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, unitPyeong, won } from '../lib/format';
-import type { Match } from '../lib/recommend';
+import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, unitFlags, unitPyeong, won, ymLabel } from '../lib/format';
+import { priceOf, type Match } from '../lib/recommend';
 import { critName, critText, type CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
 import type { ComplexInfo, DetailUnit, Meta, Unit } from '../lib/types';
 import { CagrBars } from './CagrBars';
 import { ComplexSection } from './ComplexSection';
 import { CostList } from './CostList';
+import { NowCalc } from './NowCalc';
 import { PriceChart, periodLabel, type Pt } from './PriceChart';
 import { RelSection } from './RelSection';
 import { Seg } from './Seg';
@@ -116,8 +117,13 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
   const budget = inp.cash + inp.loan;
   // 평형은 전용면적을 전용률로 나눈 어림값 (config/area_groups.yaml pyeong)
   const py = unit ? unitPyeong(unit.amin, unit.amax, meta.area_pyeong) : '';
-  const cb = unit ? costBreakdown(unit.med, unit.amax, meta.costs) : null;
-  const need = unit && cb ? unit.med + cb.total : 0;
+  // 지금 기준 가격(추정): 최근 거래를 구 가격 흐름으로 기준 달에 맞춘 값. 옛 자료에는 없어 12개월 중위가를 쓴다
+  const nb = meta.now_price;
+  const hasNow = unit?.nw != null && nb != null;
+  const cur = unit ? priceOf(unit) : 0;
+  const flags = unit ? unitFlags(unit, meta.as_of).join(' · ') : '';
+  const cb = unit ? costBreakdown(cur, unit.amax, meta.costs) : null;
+  const need = unit && cb ? cur + cb.total : 0;
   const gs = meta.gu[gu];
   const minN = Number(meta.rules.min_cagr_n);
   // 전세가율 기준: 갱신 계약을 뺐으면 '신규 전세' (config/metrics.yaml jeonse.exclude_renewal)
@@ -155,19 +161,29 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
         <section className="band face">
           <div className="wrap">
             <div className="figs">
-              <Fig
-                wide
-                label="최근 12개월 중위 거래가"
-                value={won(unit.med)}
-                sub={`거래 ${unit.n}건 · ㎡당 ${num(unit.ppm)}만원 · 마지막 거래 ${dot(unit.ld)} ${eok(unit.lp)}`}
-                flag={unit.lo ? '표본 적음' : undefined}
-              />
+              {hasNow && nb ? (
+                <Fig
+                  wide
+                  label="지금 기준 가격(추정)"
+                  value={won(cur)}
+                  sub={`최근 거래 ${unit.nwn ?? 0}건을 ${ymLabel(nb.target)} 수준으로 맞춘 값 · 마지막 거래 ${dot(unit.ld)} ${eok(unit.lp)} · 최근 12개월 중위 ${eok(unit.med)}(${unit.n}건)`}
+                  flag={flags || undefined}
+                />
+              ) : (
+                <Fig
+                  wide
+                  label="최근 12개월 중위 거래가"
+                  value={won(unit.med)}
+                  sub={`거래 ${unit.n}건 · ㎡당 ${num(unit.ppm)}만원 · 마지막 거래 ${dot(unit.ld)} ${eok(unit.lp)}`}
+                  flag={unit.lo ? '표본 적음' : undefined}
+                />
+              )}
               <Fig label="3년 변화" value={pct(unit.c3)} sub={`㎡당 중위가 · ${guName} ${pct(gs?.c3)}`} />
               <Fig label="5년 연평균" value={pct(unit.c5)} sub={`㎡당 중위가 · ${guName} ${pct(gs?.c5)}`} />
               <Fig
                 label="전고점 대비"
                 value={pct(unit.dd)}
-                sub={det?.peak ? `${qLabel(det.peak[0])}까지 4개 분기 ${eok(det.peak[1])}` : '거래가 적어 계산 안 함'}
+                sub={det?.peak ? `전고점 ${eok(det.peak[1])}(${qLabel(det.peak[0])}까지 4개 분기)` : '거래가 적어 계산 안 함'}
               />
               <Fig
                 label="전세가율"
@@ -185,6 +201,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                 }
               />
             </div>
+            {det && <NowCalc meta={meta} gu={gu} guName={guName} unit={unit} det={det} />}
 
             <div className="chead">
               <h2>가격 추이</h2>
@@ -210,7 +227,9 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                   idle={idle}
                 />
                 <p className="note">
-                  {det.peak ? `점선은 전고점: 4개 분기(12개월) 이동 중위가의 최댓값(${qLabel(det.peak[0])}까지). ` : ''}
+                  {det.peak
+                    ? `점선은 전고점: 4개 분기(12개월) 이동 중위가의 최댓값(${qLabel(det.peak[0])}까지). ${hasNow ? '전고점 대비는 지금 기준 가격 ÷ 전고점 − 1입니다. ' : ''}`
+                    : ''}
                   차트를 누르거나 끌면 그 기간 값이 위에 나옵니다. 해제·직거래 제외.
                 </p>
                 <details className="tbl">
@@ -296,7 +315,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                 <>
                   <h2 className="gap">{price ? '이 가격에 사면' : '입력한 예산으로 보면'}</h2>
                   <p>
-                    중위가 {won(unit.med)}에 산다면 부대비용 {won(cb.total)}이 더 들어 모두 {won(need)}입니다.
+                    {hasNow ? '지금 기준 가격' : '중위가'} {won(cur)}에 산다면 부대비용 {won(cb.total)}이 더 들어 모두 {won(need)}입니다.
                     {!price &&
                       budget > 0 &&
                       ` 입력한 예산 ${won(budget)}보다 ${won(Math.abs(budget - need))} ${budget >= need ? '적습니다' : '많습니다'}.`}
@@ -510,7 +529,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                 </tbody>
               </table>
               <p className="note">
-                직거래는 표시만 하고 중위가 계산에서는 뺍니다. 유형이 —인 거래는 신고 자료에 구분 값이 없던 옛 거래입니다.
+                직거래는 표시만 하고 중위가·지금 기준 가격 계산에서는 뺍니다. 유형이 —인 거래는 신고 자료에 구분 값이 없던 옛 거래입니다.
               </p>
             </div>
           </div>

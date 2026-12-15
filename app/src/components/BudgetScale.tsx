@@ -1,9 +1,9 @@
-// 시작 화면의 눈금자: 선택한 구 단지(면적 그룹별)의 최근 12개월 중위가 분포 위에
+// 시작 화면의 눈금자: 선택한 구 단지(면적 그룹별)의 지금 기준 가격(추정) 분포 위에
 // 매수 가능 최대 가격을 바늘로(내 조건으로 찾기), 또는 입력한 가격대를 띠로(가격대로 찾기) 표시한다.
 // 진한 막대가 조건 안이다.
 import { useState, type PointerEvent } from 'react';
 import { eok } from '../lib/format';
-import { maxFor, type Afford } from '../lib/recommend';
+import { maxFor, priceOf, type Afford } from '../lib/recommend';
 import { niceStep } from '../lib/scale';
 import type { Costs, Unit } from '../lib/types';
 import { useWidth } from '../lib/useWidth';
@@ -44,18 +44,19 @@ export function BudgetScale({ units, afford, costs, loading, range }: Props) {
   let over = 0;
   let nOk = 0;
   for (const u of units) {
+    const p = priceOf(u);
     let yes: boolean;
-    if (range) yes = u.med >= (lo ?? 0) && u.med <= (hi ?? Infinity);
+    if (range) yes = p >= (lo ?? 0) && p <= (hi ?? Infinity);
     else {
       const max = maxFor(u, afford, costs);
-      yes = max != null && u.med <= max;
+      yes = max != null && p <= max;
     }
     if (yes) nOk++;
-    if (u.med >= D) {
+    if (p >= D) {
       over++;
       continue;
     }
-    const i = Math.min(nb - 1, Math.floor(u.med / bw));
+    const i = Math.min(nb - 1, Math.floor(p / bw));
     (yes ? ok : no)[i]++;
   }
   const top = Math.max(1, ...ok.map((v, i) => v + no[i]));
@@ -77,12 +78,12 @@ export function BudgetScale({ units, afford, costs, loading, range }: Props) {
 
   let cap: string;
   if (loading) cap = '단지 자료를 불러오는 중…';
-  else if (units.length === 0) cap = '지역을 고르면 단지별 중위가 분포가 여기에 나옵니다.';
+  else if (units.length === 0) cap = '지역을 고르면 단지별 지금 기준 가격 분포가 여기에 나옵니다.';
   else if (hov != null)
     cap = `${eok(hov * bw)}~${eok((hov + 1) * bw)}: ${ok[hov] + no[hov]}개 중 ${inLabel} ${ok[hov]}개`;
   else
     cap =
-      `막대 하나는 최근 12개월 중위가가 그 구간에 드는 단지·면적 수입니다. 진한 막대가 ${inLabel}(${nOk}개)` +
+      `막대 하나는 지금 기준 가격(추정)이 그 구간에 드는 단지·면적 수입니다. 진한 막대가 ${inLabel}(${nOk}개)` +
       (over ? `, ${eok(D)} 넘는 ${over}개는 생략했습니다.` : '입니다.');
   const rangeText = range ? `${lo != null ? eok(lo) : '0'}~${hi != null ? eok(hi) : ''}` : '';
 

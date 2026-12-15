@@ -13,7 +13,8 @@
 - 구·서울 상승률은 같은 단지끼리 비교한다: 두 창에 모두 거래가 min_cagr_n건 이상인 단위마다 상승 배수를 구하고
   그 중위값("가운데 단지")을 쓴다. 구·서울 전체 거래의 중위가는 어느 지역·단지가 많이 거래됐는지에 따라 흔들린다
   (예: 2025-10 토지거래허가구역 지정 뒤 고가 지역 거래 비중이 줄어 서울 전체 중위가는 1년 새 내렸지만 같은 단지끼리는 올랐다).
-- 전고점: 분기마다 "그 분기까지 4개 분기(12개월) 이동 중위가"를 구해 그 최댓값. 현재 위치 = 마지막 분기 값 ÷ 최댓값 − 1
+- 전고점: 분기마다 "그 분기까지 4개 분기(12개월) 이동 중위가"를 구해 그 최댓값. 현재 위치 = 지금 기준 가격 ÷ 최댓값 − 1
+  (v0.8~. 그 전에는 마지막 분기 이동 중위가를 썼는데, 값이 오를 때 늦게 따라와 전고점 근처에서 거래되는 단지도 한참 낮아 보였다)
 - 전세가율: 같은 단지·같은 전용면적(1㎡ 단위로 내림)끼리 최근 12개월 신규 전세(월세 0) 보증금 중위값 ÷ 매매 중위가.
   서로 다른 면적의 전세가와 매매가는 섞지 않는다. 한 단위에 면적이 여러 개면 면적별 전세가율을 매매 거래 수로 가중평균한다.
 - 과거 창: 최근 12개월 창을 k년(0~history.max_years) 앞으로 옮긴 창 k. 아래 지표는 모두 이 창으로 계산한다.
@@ -30,6 +31,7 @@ import logging
 import numpy as np
 import pandas as pd
 
+from .now_price import index_change, month_effects, now_config, now_prices
 from .settings import load_config
 
 log = logging.getLogger(__name__)
@@ -363,6 +365,13 @@ def compute_units(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Ti
         last_date=("deal_date", "last"), last_price=("price", "last")
     )
     stats = stats.join(area_rng).join(last).join(rolling_peak(trades_f, last_qi, smp["min_rolling_n"]))
+    # 지금 기준 가격(추정): 최근 거래 몇 건을 같은 구의 달별 가격 흐름으로 기준 달에 맞춘 값 (data_pipeline/now_price.py)
+    ncfg = now_config(cfg)
+    now_eff, now_target = month_effects(trades_f, as_of, ncfg)
+    now_u, now_used = now_prices(trades_f, as_of, windows["recent"], now_eff, now_target, ncfg)
+    stats = stats.join(now_u)
+    # 전고점 대비 = 지금 기준 가격 ÷ 전고점 − 1 (v0.8~, 마지막 분기 이동 중위가 roll_now는 상세 표시용으로 남긴다)
+    stats["dd"] = stats["now"] / stats["peak"] - 1
     # 과거 창(최근 12개월 창을 0~max_years년 앞으로 옮김): 단기 변화, 구 대비 상대 위치, 전세가율 과거 평균
     hcfg = cfg.get("history", {})
     wins = hist_windows(as_of, cfg["window_months"], int(hcfg.get("max_years", 10)))
@@ -421,6 +430,12 @@ def compute_units(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Ti
         "q": q,
         "y": y,
         "recent_trades": shown,
+        "now": {
+            "cfg": ncfg,
+            "target": now_target,
+            "change": index_change(now_eff, now_target),
+            "used": now_used.merge(keys, on=UNIT),
+        },
         "jeonse_area": j_area_k[j_area_k["k"] == 0].drop(columns="k").merge(keys, on=UNIT),
         "jeonse_hist": j_unit_k.dropna(subset=["jr"]).merge(keys, on=UNIT),
         "unit_w": unit_w.merge(keys, on=UNIT),

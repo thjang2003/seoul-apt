@@ -6,7 +6,7 @@
 방법
 - 기준 시점 T = 각 해의 기준일(월·일)과 같은 날. 기준값은 T까지의 거래만으로 계산한다(그 뒤 자료를 보지 않음).
   · 창은 최근 12개월 창을 1년씩 옮긴 것(metrics.hist_windows)이라, 기준일을 기준으로 한 해 창을 그대로 다시 쓴다.
-  · 전고점 대비는 T까지의 거래로 4개 분기 이동 중위가를 다시 계산한다.
+  · 전고점 대비는 T까지의 거래로 전고점(4개 분기 이동 중위가의 최댓값)과 지금 기준 가격(now_price.py, T 기준)을 다시 계산한다.
 - 이후 변화: T 다음 12개월 ㎡당 중위가 → 그다음 12개월(1년) / 그다음다음 12개월(2년) ㎡당 중위가 변화.
   T가 들어 있는 창을 출발점으로 쓰지 않는 것은, 같은 거래가 기준값(예: 1년 변화의 분자, 전세가율의 분모)과
   이후 변화의 출발점에 함께 들어가 생기는 가짜 되돌림(우연히 높게 찍힌 중위가가 다음 해 내려 보이는 것)을 막으려는 것이다.
@@ -25,6 +25,7 @@ from .metrics import (
     UNIT, apply_filters, complex_info, hist_windows, jeonse_history, quarter_index, relative_position,
     rolling_peak, same_complex_index, short_changes, window_table, _avg_years,
 )
+from .now_price import month_effects, now_config, now_prices
 
 # 검증하는 기준: key → (이름, 설명). 값의 방향은 "값이 클수록"으로 읽는다.
 SIGNALS: dict[str, tuple[str, str]] = {
@@ -32,7 +33,7 @@ SIGNALS: dict[str, tuple[str, str]] = {
     "c2": ("2년 상승률", "최근 창 ÷ 2년 전 창 − 1"),
     "c3": ("3년 상승률", "최근 창 ÷ 3년 전 창 − 1"),
     "c5": ("5년 상승률", "최근 창 ÷ 5년 전 창 − 1 (연평균과 순위가 같다)"),
-    "dd": ("전고점 대비", "4개 분기 이동 중위가 ÷ 전고점 − 1 (0에 가까울수록 전고점 근처)"),
+    "dd": ("전고점 대비", "지금 기준 가격 ÷ 전고점(4개 분기 이동 중위가의 최댓값) − 1 (0에 가까울수록 전고점 근처, v0.8~)"),
     "rn": ("구 대비 가격 수준", "단위 ㎡당 중위가 ÷ 구 기준값"),
     "rg": ("구 대비 수준 변화", "구 대비 가격 수준 ÷ 직전 5년 평균 − 1"),
     "jr": ("전세가율", "같은 면적 신규 전세 중위 ÷ 매매 중위"),
@@ -76,8 +77,13 @@ def signals_at(
     else:
         out["jr"] = out["jg"] = np.nan
     last_qi = int(quarter_index(pd.Series([t])).iloc[0])
-    peak = rolling_peak(trades_f[trades_f["deal_date"] <= t], last_qi, int(smp["min_rolling_n"]))
-    out = out.join(peak[["dd"]])
+    known = trades_f[(trades_f["deal_date"] <= t).to_numpy()]
+    peak = rolling_peak(known, last_qi, int(smp["min_rolling_n"]))
+    # 전고점 대비 = T 기준 지금 기준 가격 ÷ 전고점 − 1 (metrics.compute_units와 같은 정의)
+    ncfg = now_config(cfg)
+    eff, target = month_effects(known, t, ncfg)
+    now_u, _ = now_prices(known, t, (t - pd.DateOffset(months=int(cfg["window_months"])), t), eff, target, ncfg)
+    out = out.join((now_u["now"].astype("float64") / peak["peak"] - 1).rename("dd"))
     out = out.reset_index()
     out["built"] = out["apt_id"].map(info["built"])
     out["age"] = t.year - out["built"].astype("float64")

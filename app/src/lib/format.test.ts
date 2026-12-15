@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { area, compareOptions, eok, groupPyeong, groupRange, pct, pyeongOf, qLabel, unitPyeong, won } from './format';
+import {
+  area,
+  compareOptions,
+  daysBetween,
+  eok,
+  groupPyeong,
+  groupRange,
+  monthsBetween,
+  pct,
+  pyeongOf,
+  qLabel,
+  unitFlags,
+  unitPyeong,
+  won,
+  ymLabel,
+} from './format';
 import { aptHash, decodeId, encodeId, parseHash } from './route';
 import { niceRange } from './scale';
 import { sanitize } from './storage';
@@ -169,3 +184,18 @@ describe('평형 어림 (전용률 75%)', () => {
   });
 });
 
+
+describe('지금 기준 가격 표기 (v0.8)', () => {
+  it('기준 달과 날짜 차이', () => {
+    expect(ymLabel('2026-11')).toBe('2026년 11월');
+    expect(daysBetween('2026-11-14', '2026-12-14')).toBe(30);
+    expect(daysBetween('2025-12-14', '2026-12-14')).toBe(365);
+    expect(monthsBetween('2026-05-20', '2026-12-14')).toBe(6);
+    expect(monthsBetween('2026-05-14', '2026-12-14')).toBe(7);
+  });
+  it('배지: 표본 적음, 마지막 거래가 오래됨', () => {
+    expect(unitFlags({ lo: false, st: false, ld: '2026-11-01' }, '2026-12-14')).toEqual([]);
+    expect(unitFlags({ lo: true, st: true, ld: '2026-03-02' }, '2026-12-14')).toEqual(['표본 적음', '마지막 거래 9개월 전']);
+    expect(unitFlags({ lo: false, ld: '2026-03-02' }, '2026-12-14')).toEqual([]);
+  });
+});
