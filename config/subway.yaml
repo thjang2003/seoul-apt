@@ -1,0 +1,28 @@
+# 역 사이 지하철 시간 (업무지구 접근성·출퇴근 준비, CLAUDE.md 11-11)
+# 자료: 서울교통공사_최단경로이동정보 (공공데이터포털 15143842, 오픈API, 이용허락범위 제한 없음,
+#       개발계정 하루 10,000회, 개발단계 자동승인. 2026-12-15 활용신청)
+# 원본 응답은 data/raw/paths/ (커밋하지 않음), 정리한 표는 data/ref/ (커밋함). 설명은 docs/subway.md
+
+api:
+  url: https://apis.data.go.kr/B553766/path2/getShtrmPath2
+  kind: subway_path            # 호출 수 장부(data/raw/_calls.json)에 쓰는 이름
+  daily_limit: 10000           # 개발계정 하루 호출 한도
+  reserve: 300                 # 하루 한도에서 남겨 둘 호출 수 (다른 확인용)
+  delay_sec: 0.1               # 호출 사이 대기
+  # 검색 조건: 평일 아침, 최소 시간 경로, 열차 시간표 없이 경로만
+  # (시간표를 넣으면 검색 시각에 따라 첫 열차 대기 시간이 흔들린다)
+  search_dt: "2026-12-16 08:00:00"
+  search_type: duration
+  sch_incl_yn: "N"
+
+# 업무지구 (CLAUDE.md 11-11, 사용자 요청 2026-12-15). 역 이름은 API가 쓰는 이름.
+# 역이 여러 개면 그중 빠른 쪽을 그 업무지구 시간으로 쓴다
+destinations:
+  - {key: gangnam, name: 강남, stations: [강남]}
+  - {key: yeouido, name: 여의도, stations: [여의도]}
+  - {key: cbd, name: 종각·광화문, stations: [종각, 광화문]}
+  - {key: pangyo, name: 판교, stations: [판교]}
+
+# 역 이름을 API가 모를 때(오류 10) 다시 물어볼 표기: 이름 → 이름+"역" → 전체 이름 → 괄호를 뗀 전체 이름 순.
+# 자동으로 못 맞추는 역은 여기에 적는다 (우리 표 이름 → API 이름)
+name_overrides: {}
