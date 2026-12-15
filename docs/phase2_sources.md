@@ -13,7 +13,7 @@
 | 학교 좌표 | 전국초중등학교위치표준데이터 (15021148) | 표준데이터 오픈API, api.data.go.kr | 승인됨, 2026-12-15 응답 확인 |
 | 학원 | 한국교육학술정보원_학원교습소정보 (15037294) | 나이스 교육정보 개방포털(open.neis.go.kr)에서 제공 | **나이스 인증키 필요** |
 | 표고(언덕) | 국토지리정보원_DEM (15059920) | 국토정보플랫폼, 대용량 전송 프로그램으로 직접 내려받기 | 자동 수집 불가 |
-| 〃 (대안) | Copernicus DEM GLO-30 (유럽우주국, 30m) | AWS 공개 저장소 | 자동 수집 가능. 건물 높이가 섞인 지표면 모델이고 라이선스 원문 확인 필요 |
+| 〃 (대안) | Copernicus DEM GLO-30 (유럽우주국, 30m) | AWS 공개 저장소 | 자동 수집 가능(서울 타일 2개 확인). 건물·나무 높이가 섞인 지표면 모델. 무료, 출처 표기 의무(라이선스 원문은 출시 전 재확인) |
 
 ## 자료별 메모
 
@@ -40,6 +40,10 @@
 ### 표고
 - 국토지리정보원 DEM은 국토정보플랫폼에서 로그인 후 대용량 전송 프로그램으로 받는다(자동 수집 불가)
 - Copernicus DEM GLO-30은 AWS 공개 저장소에서 받을 수 있지만 건물·나무 높이가 섞인 지표면 모델이다. 쓰게 되면 주변의 낮은 값으로 지면 높이를 추정하고, 화면에 출처와 한계를 적는다
+- Copernicus 확인 내용(2026-12-15)
+  - 서울을 덮는 타일 2개가 있다: `https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N37_00_E126_00_DEM/Copernicus_DSM_COG_10_N37_00_E126_00_DEM.tif`(약 30MB)와 같은 이름의 `N37_00_E127_00`(약 49MB). 저장소 갱신일 2022-05-09
+  - 저장소 안내문(`readme.html`): "Digital Surface Model (DSM) ... including buildings, infrastructure and vegetation", "available on a free basis for the general public under the terms and conditions of the Licence"
+  - 라이선스(License COPDEM 30, `https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf`): 무료, 전 세계, 기간 제한 없음. 일반에 공개할 때 출처를 밝혀야 하고, 가공한 값은 "produced using Copernicus WorldDEM-30 © DLR e.V. ..." 형식의 문구를 쓴다. 원문 PDF와 Copernicus 누리집은 이 클라우드 환경에서 열리지 않아 검색 결과로 확인했다. 상업적 이용 조건과 표기 문구 전체는 출시 전에 원문으로 다시 확인한다
 
 ### 쓰지 않거나 보류한 자료
 - 서울특별시_지하철역 좌표정보(15171250), 서울 열린데이터광장 자료: 별도 인증키와 접속 허용이 필요해 보류
