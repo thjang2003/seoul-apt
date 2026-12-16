@@ -55,11 +55,12 @@ python3 scripts/backtest_signals_v4.py    # 점수 기준 검증에 두 기준 �
 
 - 나이스 자료에는 좌표가 없고 도로명주소만 있다. 주소 문자열에서 구·도로명·건물번호(본번-부번)를 읽고(99.91%), 같은 건물에 든 학원을 묶으면 **7,619개 건물**이다.
 - 건물 좌표는 단지 좌표처럼 사용자 아이폰(a-Shell)에서 브이월드 2D 데이터 API의 도로명주소 건물(`LT_C_SPBD`)로 찾는다. 이 클라우드 환경은 브이월드 서버가 요청을 끊어서다(`docs/phase2_sources.md`). 브이월드 지오코더는 결과 저장 금지라 쓰지 않는다.
-  - 프로그램: `scripts/make_phone_buildings_v1.py`가 만드는 `geo3.py`(건물 목록과 구별 범위가 들어 있음, 본문은 `scripts/phone_vworld_buildings_v1.py`). 안내 아티팩트 "아이폰으로 단지 좌표 받기"의 "학원 건물 위치 받기"에서 복사한다. 결과 파일은 `academy_coords2.csv`.
-  - 묻는 방식: 시작할 때 시청 앞 건물로 시험해 고른다. 기본은 구 범위(BOX) + 도로명·건물번호다. 전국 자료를 글자 조건만으로 물으면 서버에서 실패했다(2026-12-16, `docs/phase2_sources.md`).
-  - 찾는 순서: 도로명(`rd_nm`) + 건물번호(`buld_no`) "본번-부번" → "본번" → `buld_no` like 본번. 받은 건물 중 도로명·건물번호·구(`sigungu`·`gu`)가 맞는 것만 쓴다. 다른 구에만 있으면 "othergu"로 못 찾음 처리한다.
-  - 브이월드 도로명주소 건물에는 시군구코드·도로명코드 속성이 없다(2026-12-16 사용자 휴대폰에서 확인). 그래서 v1의 도로명코드 대신 구 이름으로 가린다.
-  - 결과 `academy_coords2.csv`(건물 ID, 찾은 방법, 건물 면 중심 좌표)를 안내 페이지에서 올리면 저장소의 `academies` 묶음에 쌓인다. 내려받아 `data/raw/neis/academy_coords_phone.csv`에 두면 `build_school_zone_v1.py`가 `data/ref/academy_buildings.csv`(커밋함)를 만든다.
+  - 프로그램: `scripts/make_phone_buildings_v2.py`가 만드는 `geo3.py` v4(건물 목록과 동·구별 검색 칸이 들어 있음, 본문은 `scripts/phone_vworld_buildings_v2.py`). 안내 아티팩트 "아이폰으로 단지 좌표 받기"의 "학원 건물 위치 받기"에서 복사한다. 결과 파일은 `academy_coords4.csv`.
+  - 브이월드 도로명주소 건물은 범위(BOX) 넓이가 10㎢ 이하여야 하고, 범위 없이 글자 조건만 보내면 깨진 JSON을 준다(2026-12-16 사용자 휴대폰에서 확인, `docs/phase2_sources.md`). 그래서 8㎢ 이하 칸으로 나눠 묻는다.
+  - 칸: 건물의 법정동(나이스 주소의 괄호 안 동, 97%)마다 그 동의 단지·학교 좌표를 담는 사각형 + 600m(한 변 2km 이상)을 먼저 보고, 못 찾으면 그 둘레 2km 안의 구 칸을 동 가운데에서 가까운 차례로 본다. 동을 모르거나 동 좌표가 없는 191곳은 구 칸 전부를 본다.
+  - 묻는 방식: 같은 (동, 도로명) 건물을 묶어 칸마다 도로명(`rd_nm`)으로 한 번 묻고(1,000건씩, 최대 10쪽), 받은 건물 중 건물번호(`buld_no`)가 "본번-부번"으로 맞는 것, 없으면 "본번"이 맞는 것을 쓴다. 구(`sigungu`)가 다르면 쓰지 않는다. 이 자료의 `gu` 칸은 구가 아니라 법정동이다. 도로명 조회가 안 되면 건물번호로 묻고 도로명은 휴대폰에서 거른다. 묶음 2,856개, 호출은 4천~9천 번으로 본다.
+  - 건물 면 중심은 첫 꼭짓점을 원점으로 옮겨 계산한다(v3까지의 계산은 반올림 오차로 작은 건물 중심이 수십 m 어긋났다, `docs/phase2_sources.md`).
+  - 결과 `academy_coords4.csv`(건물 ID, 찾은 방법, 건물 면 중심 좌표)를 안내 페이지에서 올리면 저장소의 `academies` 묶음에 쌓인다. 내려받아 `data/raw/neis/academy_coords_phone.csv`에 두면 `build_school_zone_v1.py`가 `data/ref/academy_buildings.csv`(커밋함)를 만든다.
 - 학원 수: 단지 좌표에서 직선 1km(`school_zone.academy_radius_m`) 안 건물의 학원·교습소 수를 더한다. 상세에는 학원이 든 건물 수도 보여 준다.
 - 좌표를 못 찾은 건물의 학원은 세지 않는다. 찾은 비율은 `meta.json`의 `school.academies_found`로 화면에 적는다.
 
