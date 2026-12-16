@@ -7,9 +7,10 @@ import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, unitFlags
 import { priceOf, type Match } from '../lib/recommend';
 import { critName, critText, type CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
-import type { ComplexInfo, DetailUnit, Meta, Unit } from '../lib/types';
+import type { ComplexInfo, DetailUnit, LocationInfo, Meta, Unit } from '../lib/types';
 import { CagrBars } from './CagrBars';
 import { ComplexSection } from './ComplexSection';
+import { LocationSection } from './LocationSection';
 import { CostList } from './CostList';
 import { NowCalc } from './NowCalc';
 import { PriceChart, periodLabel, type Pt } from './PriceChart';
@@ -55,6 +56,7 @@ const PERIOD_KS = [0, 1, 2, 3, 5, 10];
 export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, total, set }: Props) {
   const [det, setDet] = useState<DetailUnit | null | undefined>(undefined);
   const [cx, setCx] = useState<ComplexInfo | null>(null);
+  const [lc, setLc] = useState<LocationInfo | null>(null);
   const [got, setGot] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [mode, setMode] = useState<'y' | 'q'>('y');
@@ -63,6 +65,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
     let live = true;
     setDet(undefined);
     setCx(null);
+    setLc(null);
     setErr(null);
     setGot(0);
     loadDetail(gu, (b) => {
@@ -72,6 +75,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
         if (!live) return;
         setDet(f.units[`${id}|${g}`] ?? null);
         setCx(f.cx?.[id] ?? null);
+        setLc(f.lc?.[id] ?? null);
       },
       (e: unknown) => {
         if (live) setErr(String(e));
@@ -407,6 +411,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
 
             <div className="block">
               <ComplexSection meta={meta} cx={cx} />
+              <LocationSection meta={meta} lc={lc} gap={meta.kapt != null} />
               <RelSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} gap={meta.kapt != null} />
 
               <h2 className="gap">전세가율</h2>

@@ -26,6 +26,7 @@
 | `sources` | 데이터 출처 |
 | `now_price` | 지금 기준 가격 계산 기준 (v0.8~, `config/metrics.yaml` → `now_price`): `last_trades`, `max_gap_months`, `index_months`, `min_month_n`, `target_min_n`, `stale_days`, `target` 기준 달("YYYY-MM"), `ch12` 기준 달까지 12개월 같은 단지 기준 가격 변화 `{seoul, gu: {구코드: 값}}` |
 | `kapt` | 공동주택 단지 정보(있을 때만): `fetched` 수집일 `[처음, 마지막]`, `complexes` 실거래 단지 수, `matched` 단지 정보와 이은 단지 수, `methods` 이은 방법별 수(`road`·`jibun`·`bonbun`·`name`), `with_households` 세대수가 있는 단지 수, `area_conflicts` 전용면적별 세대수가 실거래 면적과 크게 어긋나 `cx.ab`를 비운 단지 수, `recent_complexes`·`recent_with_households` 최근 12개월 거래가 있는 단지 수와 그중 세대수가 있는 수, `recent_trade_share` 최근 12개월 거래 중 세대수가 있는 단지의 비율 |
+| `location` | 단지 위치 지표(있을 때만, v0.9~, `docs/location.md`): `complexes` 앱 목록 단지 수, `with_coords` 그중 좌표가 있는 단지 수, `stations` 비교한 역 수(이름으로 묶음), `coords_source` 좌표 출처, `distance`·`height` 값의 뜻, `within_800m_share` 직선 800m 안 단지 비율, `st_m_median` 역까지 거리 중위값(m), `abs_hd_m_median` 높이 차 크기 중위값(m), `walk_m` 역세권 기준 직선거리(m), `walk_note` 그 설명, `dem_attribution` 표고 자료 출처 표기 |
 
 ## list/{구코드}.json — 목록
 
@@ -50,10 +51,13 @@
 | `na` | 지금 기준 가격의 기준 전용면적(㎡): 최근 12개월 거래 전용면적의 중위값 |
 | `st` | 마지막 거래가 `now_price.stale_days`일보다 오래됨 (화면에 "마지막 거래 N개월 전") |
 | `hh` | 세대수 (공동주택 단지 정보, 같은 도로명주소로 따로 등록된 임대 단지 포함). 단지 정보와 잇지 못한 단지는 null |
+| `sn` | 가장 가까운 지하철역 이름 (v0.9~, 좌표가 없는 단지는 없음) |
+| `sd` | 그 역까지 직선거리(m) |
+| `hd` | 높이 차 = 단지 지면 높이 − 역 지면 높이(m, 근사). 점수에는 절댓값을 쓴다 |
 
 ## detail/{구코드}.json — 상세
 
-`{code, name, as_of, units: {"{id}|{g}": {...}}, cx: {"{id}": {...}}}`
+`{code, name, as_of, units: {"{id}|{g}": {...}}, cx: {"{id}": {...}}, lc: {"{id}": {...}}}`
 
 | 키 | 뜻 |
 |---|---|
@@ -81,6 +85,17 @@
 | `pk` | 주차대수 (지상 + 지하) |
 | `st`, `ht`, `hl`, `at`, `bd` | 분양형태(분양/임대/혼합), 난방방식, 복도유형, 단지분류, 시공사 |
 | `sl`, `ss`, `sw`, `bw` | 지하철 노선, 역, 역까지 도보 시간 구간, 버스정류장까지 도보 시간 구간 (관리사무소가 입력한 값) |
+
+`lc` — 단지(id)별 위치 지표 (v0.9~, `docs/location.md`). 좌표가 있는 단지만 있다.
+
+| 키 | 뜻 |
+|---|---|
+| `lat`, `lon` | 단지 좌표 (대표 지번 필지 중심) |
+| `sn`, `sl` | 가장 가까운 지하철역, 그 역의 노선("·"로 이음) |
+| `sd` | 그 역까지 직선거리(m) |
+| `n8` | 직선 800m 안 역 수 (역 이름 기준) |
+| `g`, `sg` | 단지 지면 높이, 역 지면 높이(m, Copernicus DEM에서 추정한 근사치) |
+| `hd` | 높이 차 `g − sg`(m). 양수면 역에서 단지로 오르막 |
 
 ## now_check.json — 지금 기준 가격 과거 검증 (v0.8~)
 

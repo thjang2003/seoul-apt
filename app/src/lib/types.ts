@@ -174,6 +174,8 @@ export interface Meta {
   sources: Source[];
   /** 공동주택 단지 정보: 수집일 범위와 실거래 단지 연결 통계 (자료가 없으면 없음) */
   kapt?: KaptStats;
+  /** 단지 위치 지표 (v0.9~) */
+  location?: LocationMeta;
   /** 지금 기준 가격(추정) 계산 기준 (v0.8~, config/metrics.yaml now_price) */
   now_price?: NowBasis | null;
 }
@@ -266,6 +268,10 @@ export interface ListUnit {
   na?: number | null;
   /** 가장 최근 거래가 now_price.stale_days보다 오래됨 */
   st?: boolean;
+  /** 가까운 지하철역 이름, 그 역까지 직선거리(m), 역과 높이 차(m, 단지 − 역. 양수면 단지가 높다). 단지 좌표가 없으면 null (v0.9~) */
+  sn?: string | null;
+  sd?: number | null;
+  hd?: number | null;
 }
 
 /** 앱 안에서 쓰는 단위: 목록 파일의 구 코드와 이름을 붙인다 */
@@ -356,4 +362,33 @@ export interface DetailFile {
   units: Record<string, DetailUnit>;
   /** 단지(apt_id)별 공동주택 단지 정보 (이은 단지만) */
   cx?: Record<string, ComplexInfo>;
+  /** 단지(apt_id)별 위치 (좌표가 있는 단지만, v0.9~) */
+  lc?: Record<string, LocationInfo>;
+}
+
+/** 단지 위치: 필지 중심 좌표, 가까운 역(이름·노선·직선거리 m), 800m 안 역 수, 단지·역 지면 높이와 차이(m, 근사) */
+export interface LocationInfo {
+  lat: number;
+  lon: number;
+  sn: string | null;
+  sl: string | null;
+  sd: number | null;
+  n8: number | null;
+  g: number | null;
+  sg: number | null;
+  hd: number | null;
+}
+
+/** meta.location: 위치 지표 출처와 요약 */
+export interface LocationMeta {
+  complexes: number;
+  with_coords: number;
+  stations: number;
+  coords_source: string;
+  within_800m_share: number;
+  st_m_median: number;
+  abs_hd_m_median: number;
+  walk_m: number;
+  walk_note: string;
+  dem_attribution: string;
 }

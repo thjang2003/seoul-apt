@@ -37,6 +37,7 @@ export function CriteriaPanel({ meta, set, saved, bt, onChange, nCand }: Props) 
           const note = backtestNote(c, s, bt);
           const off = rentOff && (c.key === 'jr' || c.key === 'jg');
           const hhOff = c.key === 'hh' && !meta.kapt;
+          const locOff = (c.key === 'sd' || c.key === 'hl') && !meta.location;
           return (
             <li key={c.key} className={s.w === 0 ? 'off' : undefined}>
               <div className="crit-h">
@@ -71,12 +72,31 @@ export function CriteriaPanel({ meta, set, saved, bt, onChange, nCand }: Props) 
                   </label>
                 )}
               </div>
-              {off || hhOff ? (
+              {off || hhOff || locOff ? (
                 <p className="note">
-                  {off ? '전월세 자료' : '공동주택 단지 정보'} 수집 전이라 모든 후보가 {cfg.missing_percentile}점입니다.
+                  {off ? '전월세 자료' : hhOff ? '공동주택 단지 정보' : '단지 위치'} 수집 전이라 모든 후보가 {cfg.missing_percentile}점입니다.
                 </p>
               ) : (
                 note && <p className="note">{note}</p>
+              )}
+              {c.key === 'sd' && meta.location && (
+                <p className="note">
+                  가장 가까운 지하철역까지 직선거리입니다. 실제 걷는 길은 더 깁니다. 역세권은 직선 {meta.location.walk_m}m(도보 약
+                  10분) 안으로 봅니다.
+                </p>
+              )}
+              {c.key === 'hl' && meta.location && (
+                <p className="note">
+                  단지와 가장 가까운 역의 지면 높이 차이입니다(오르막·내리막 모두 크기로 비교). 위성 표고 자료에서 건물 높이를
+                  걸러 낸 근사치라 몇 m 오차가 있고, 산자락에 붙은 역은 역 높이가 높게 잡혀 차이가 크게 나올 수 있습니다. 길 중간의
+                  고개는 보지 않습니다.
+                </p>
+              )}
+              {(c.key === 'sd' || c.key === 'hl') && meta.location && meta.location.with_coords < meta.location.complexes && (
+                <p className="note">
+                  위치를 찾지 못한 단지 {(meta.location.complexes - meta.location.with_coords).toLocaleString('ko-KR')}곳은{' '}
+                  {cfg.missing_percentile}점입니다.
+                </p>
               )}
               {c.key === 'hh' && meta.kapt && (
                 <p className="note">

@@ -40,7 +40,8 @@ export function changedCount(cfg: ScoreConfig, set: CritSettings): number {
 
 const fin = (v: number | null | undefined): number | null => (v != null && Number.isFinite(v) ? v : null);
 
-/** 기준값. 연식은 경과 연수(기준일 연도 − 준공연도), 변화는 현재 ÷ 과거 평균 − 1 또는 현재 − 과거 평균, 세대수는 임대 포함 */
+/** 기준값. 연식은 경과 연수(기준일 연도 − 준공연도), 변화는 현재 ÷ 과거 평균 − 1 또는 현재 − 과거 평균, 세대수는 임대 포함,
+ *  역까지 거리는 직선 m, 언덕은 역과 높이 차의 크기(m) */
 export function critValue(u: Unit, c: Criterion, s: CritSetting, year: number): number | null {
   switch (c.key) {
     case 'age':
@@ -63,6 +64,11 @@ export function critValue(u: Unit, c: Criterion, s: CritSetting, year: number): 
     }
     case 'hh':
       return u.hh != null && u.hh > 0 ? u.hh : null;
+    case 'sd':
+      return fin(u.sd);
+    case 'hl':
+      // 오르막이든 내리막이든 높이 차의 크기로 본다
+      return u.hd != null && Number.isFinite(u.hd) ? Math.abs(u.hd) : null;
     default:
       return null;
   }
@@ -138,6 +144,10 @@ export function critText(c: Criterion, v: number | null): string {
       return `${v}건`;
     case 'hh':
       return `${v.toLocaleString('ko-KR')}세대`;
+    case 'sd':
+      return `직선 ${Math.round(v).toLocaleString('ko-KR')}m`;
+    case 'hl':
+      return `${v.toFixed(1)}m`;
     case 'jr':
       return `${Math.round(v * 100)}%`;
     case 'jg':

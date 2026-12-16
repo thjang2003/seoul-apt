@@ -20,6 +20,12 @@ export function Footer({ meta }: { meta: Meta }) {
           주택은 빼고, 직거래는 중위가·지금 기준 가격 계산에서 뺍니다. 지금 기준 가격은 최근 거래를 같은 구 아파트값 흐름으로
           맞춘 추정치이며 매물 호가가 아닙니다.
         </p>
+        {meta.location && (
+          <p>
+            단지 위치: {meta.location.coords_source}. 지하철역: 국가철도공단 도시광역철도 역사정보(철도데이터포털)를 서울교통공사
+            역 좌표로 검증. 역까지 거리는 직선, 높이는 근사치입니다. 표고: {meta.location.dem_attribution}.
+          </p>
+        )}
         <p>
           부대비용은 {meta.costs.assumption} 가정이며 세율·요율은 {meta.costs.checked_at}에 확인한 기준입니다. 중개보수는
           법정 상한, 등기·법무 비용은 추정치라 실제 금액과 다를 수 있습니다.

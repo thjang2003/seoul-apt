@@ -56,6 +56,7 @@ function Row({
           <span>
             {u.guName} {u.dong} · {py ? `${py} · ` : ''}{label} {area(u.amin, u.amax)} · {u.b ? `${u.b}년` : '준공 미상'}
             {u.hh ? ` · ${num(u.hh)}세대` : ''}
+            {u.sn && u.sd != null ? ` · ${u.sn}역 ${num(u.sd)}m` : ''}
           </span>
           {m.score != null && <span className="fit">내 기준 {Math.round(m.score)}점</span>}
         </div>

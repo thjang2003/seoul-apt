@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from .location import REF_DIR, load_location
 from .settings import APP_DATA_DIR, load_config, now_kst, seoul_regions
 
 SOURCES = [
@@ -107,6 +108,22 @@ def _now_block(now_res: dict) -> dict | None:
     }
 
 
+LOCATION_RULES = {"walk_m": 800, "walk_note": "역세권은 도보 10분(약 800m) 기준(CLAUDE.md 11-3). 거리는 직선이라 실제 걷는 길은 더 길다"}
+
+
+def _loc_list(r: dict | None) -> dict:
+    if r is None:
+        return {"sn": None, "sd": None, "hd": None}
+    return {"sn": _s(r.get("st_name")), "sd": _i(r.get("st_m")), "hd": _f(r.get("hd_m"), 1)}
+
+
+def _loc_detail(r: dict) -> dict:
+    """상세 위치 블록: 좌표, 가까운 역(이름·노선·직선거리), 800m 안 역 수, 단지·역 지면 높이(m)."""
+    return {"lat": _f(r.get("lat"), 6), "lon": _f(r.get("lon"), 6), "sn": _s(r.get("st_name")), "sl": _s(r.get("st_lines")),
+            "sd": _i(r.get("st_m")), "n8": _i(r.get("st_n800")), "g": _f(r.get("ground_m"), 1),
+            "sg": _f(r.get("st_ground_m"), 1), "hd": _f(r.get("hd_m"), 1)}
+
+
 def export_all(
     res: dict, cfg: dict, data_range: tuple[str, str], rent_available: bool, out_dir: Path = APP_DATA_DIR,
     complexes: pd.DataFrame | None = None, kapt_stats: dict | None = None,
@@ -119,6 +136,9 @@ def export_all(
     regions = seoul_regions()
     sizes: dict[str, int] = {}
     cx_rows = {} if complexes is None or complexes.empty else {r["apt_id"]: r for r in complexes.to_dict("records")}
+    # 단지 위치 지표 (data/ref/complex_location.csv, scripts/build_location_v1.py, v0.9~). 없으면 싣지 않는다
+    loc_df = load_location()
+    loc_rows = {} if loc_df is None else {r["id"]: r for r in loc_df.to_dict("records")}
 
     for sub in ("list", "detail"):
         shutil.rmtree(out_dir / sub, ignore_errors=True)
@@ -167,11 +187,14 @@ def export_all(
         code = region["code"]
         part = units[units["sgg_cd"] == code].sort_values(["name", "area_group"])
         unit_counts[code] = len(part)
-        list_rows, details, cx = [], {}, {}
+        list_rows, details, cx, lc = [], {}, {}, {}
         for r in part.to_dict("records"):
             c = cx_rows.get(r["apt_id"])
             if c is not None and r["apt_id"] not in cx:
                 cx[r["apt_id"]] = complex_block(c)
+            lr = loc_rows.get(r["apt_id"])
+            if lr is not None and r["apt_id"] not in lc:
+                lc[r["apt_id"]] = _loc_detail(lr)
             key = (r["apt_id"], r["area_group"])
             list_rows.append({
                 "id": r["apt_id"], "g": r["area_group"], "nm": r["name"], "dong": r["dong"], "b": _i(r["built"]),
@@ -186,6 +209,8 @@ def export_all(
                 "nw": _i(r.get("now")), "nwn": _i(r.get("now_n")), "na": _f(r.get("ref_area"), 2),
                 "st": bool(r.get("stale")) if pd.notna(r.get("stale")) else False,
                 "hh": _i(c.get("hh")) if c is not None else None,
+                # 가까운 역 이름·직선거리(m)·역과 높이 차(m, 단지 − 역) (v0.9~)
+                **_loc_list(loc_rows.get(r["apt_id"])),
             })
             details[f"{r['apt_id']}|{r['area_group']}"] = {
                 "jibun": r["jibun"], "road": r["road"],
@@ -198,7 +223,7 @@ def export_all(
             }
         base = {"code": code, "name": region["name"], "as_of": _date(res["as_of"])}
         sizes[f"list/{code}.json"] = _dump(out_dir / "list" / f"{code}.json", {**base, "units": list_rows})
-        sizes[f"detail/{code}.json"] = _dump(out_dir / "detail" / f"{code}.json", {**base, "units": details, "cx": cx})
+        sizes[f"detail/{code}.json"] = _dump(out_dir / "detail" / f"{code}.json", {**base, "units": details, "cx": cx, "lc": lc})
 
     gu = res["gu"]
     meta = {
@@ -236,5 +261,12 @@ def export_all(
         fetched = sorted(str(r["fetched_at"])[:10] for r in cx_rows.values() if _s(r.get("fetched_at")))
         # 공동주택 단지 정보: 수집일 범위와 연결 통계 (kapt_match.complex_table)
         meta["kapt"] = {"fetched": [fetched[0], fetched[-1]] if fetched else None, **(kapt_stats or {})}
+    if loc_rows:
+        ref_meta = json.loads((REF_DIR / "meta.json").read_text(encoding="utf-8")) if (REF_DIR / "meta.json").exists() else {}
+        # 단지 수는 앱 목록 기준으로 센다(좌표 표에 없는 단지도 "위치 없음"으로 셈)
+        listed = set(units["apt_id"])
+        meta["location"] = {**ref_meta.get("location", {}), **LOCATION_RULES,
+                            "complexes": len(listed), "with_coords": len(listed & set(loc_rows)),
+                            "dem_attribution": load_config("geo")["dem"]["attribution"]}
     sizes["meta.json"] = _dump(out_dir / "meta.json", meta)
     return sizes

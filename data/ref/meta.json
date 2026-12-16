@@ -87,5 +87,17 @@
    "중학교": 388,
    "고등학교": 319
   }
+ },
+ "location": {
+  "built_at": "2026-12-16T17:23:21+09:00",
+  "complexes": 5710,
+  "with_coords": 5693,
+  "stations": 405,
+  "coords_source": "브이월드 2D 데이터 API 연속지적도(LP_PA_CBND_BUBUN) 필지 중심, 2026-12-16 수집 (국토교통부)",
+  "distance": "가장 가까운 역까지 직선거리(m)",
+  "height": "단지 지면 높이 − 가장 가까운 역 지면 높이(m), Copernicus DEM에서 추정한 근사치",
+  "within_800m_share": 0.8307,
+  "st_m_median": 473,
+  "abs_hd_m_median": 4.6
  }
 }

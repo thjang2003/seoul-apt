@@ -79,6 +79,16 @@ describe('기준값', () => {
     expect(critValue(unit({}), crit('hh'), s.hh, 2026)).toBeNull();
     expect(critText(crit('hh'), 4509)).toBe('4,509세대');
   });
+
+  it('역까지 거리·언덕(높이 차 크기) (v0.9)', () => {
+    const s = settingsFor(cfg);
+    expect(critValue(unit({ sd: 473 }), crit('sd'), s.sd, 2026)).toBe(473);
+    expect(critValue(unit({}), crit('sd'), s.sd, 2026)).toBeNull();
+    expect(critValue(unit({ hd: -12.5 }), crit('hl'), s.hl, 2026)).toBe(12.5);
+    expect(critValue(unit({ hd: 3 }), crit('hl'), s.hl, 2026)).toBe(3);
+    expect(critText(crit('sd'), 1250)).toBe('직선 1,250m');
+    expect(critText(crit('hl'), 12.5)).toBe('12.5m');
+  });
 });
 
 describe('점수', () => {
