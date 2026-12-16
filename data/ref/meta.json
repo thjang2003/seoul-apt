@@ -89,24 +89,34 @@
   }
  },
  "location": {
-  "built_at": "2026-12-16T17:23:21+09:00",
-  "complexes": 5710,
-  "with_coords": 5693,
+  "built_at": "2026-12-16T20:43:48+09:00",
+  "complexes": 5711,
+  "with_coords": 5711,
   "stations": 405,
-  "coords_source": "브이월드 2D 데이터 API 연속지적도(LP_PA_CBND_BUBUN) 필지 중심, 2026-12-16 수집 (국토교통부)",
+  "coords_source": "브이월드 2D 데이터 API 연속지적도(LP_PA_CBND_BUBUN) 필지 중심 5,693곳, 지번으로 못 찾은 18곳은 실거래 신고 도로명주소의 도로명주소 건물(LT_C_SPBD) 중심, 2026-12-16 수집 (국토교통부)",
+  "coords_by_source": {
+   "parcel": 5693,
+   "road_building": 18
+  },
   "distance": "가장 가까운 역까지 직선거리(m)",
   "height": "단지 지면 높이 − 가장 가까운 역 지면 높이(m), Copernicus DEM에서 추정한 근사치",
-  "within_800m_share": 0.8307,
-  "st_m_median": 473,
+  "within_800m_share": 0.8296,
+  "st_m_median": 476,
   "abs_hd_m_median": 4.6
  },
  "school": {
-  "built_at": "2026-12-16T18:27:09+09:00",
-  "complexes": 5693,
+  "built_at": "2026-12-16T20:43:15+09:00",
+  "complexes": 5711,
   "elementary": 566,
   "elementary_source": "전국초중등학교위치표준데이터 (교육부, 공공데이터포털 15021148), 공립 초등학교",
-  "el_m_median": 348,
+  "el_m_median": 349,
   "academy_radius_m": 1000,
-  "academy_source": "학원교습소정보 (나이스 교육정보 개방포털), 입시·보습·어학(성인 과정 제외) 학원·교습소"
+  "academy_source": "학원교습소정보 (나이스 교육정보 개방포털), 입시·보습·어학(성인 과정 제외) 학원·교습소",
+  "academies_fetched_at": "2026-12-16T18:34:48+09:00",
+  "buildings": 7619,
+  "buildings_found": 7606,
+  "academies": 15326,
+  "academies_found": 15311,
+  "ac_n_median": 97
  }
 }
