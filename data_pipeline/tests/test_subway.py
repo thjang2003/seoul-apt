@@ -94,13 +94,17 @@ def test_empty_route_is_not_ok_and_name_moves_on(tmp_path):
     c = FakeClient({"강남", "서울역"}, empty={"서울"})
     assert fetch_entry(c, "서울", "강남", ACFG)["status"] == "empty"
     store = PathStore(root=tmp_path)
-    # 옛 수집분(경로가 빈데 'ok')도 다시 읽을 때 'empty'로 본다
+    # 옛 수집분(경로가 빈데 'ok')과 'empty' 기록은 받은 것으로 읽지 않는다(다시 묻는다)
     append_jsonl(store.path, {"o": "서울", "d": "강남", "status": "ok", "body": {"paths": [], "totalReqHr": 0}})
+    append_jsonl(store.path, {"o": "중화", "d": "강남", "status": "empty", "body": {"paths": []}})
     done = store.load()
-    assert done[("서울", "강남")]["status"] == "empty"
-    budget = Budget(CallLedger(root=tmp_path), "subway_path", daily_limit=100, reserve=0)
+    assert done == {}
+    budget = Budget(CallLedger(root=tmp_path), "subway_path", daily_limit=100, reserve=0, max_errors_in_row=3)
     name, stopped = resolve_name(c, store, done, budget, name_candidates("서울", "서울"), "강남", ACFG)
-    assert (name, stopped) == ("서울역", False) and c.seen == [("서울", "강남"), ("서울역", "강남")]
+    assert (name, stopped) == ("서울역", False) and c.seen[-2:] == [("서울", "강남"), ("서울역", "강남")]
+    # 빈 경로는 저장하지 않고, 뒤이은 ok가 연속 오류 수를 되돌린다
+    assert budget.errors_in_row == 0 and not budget.halted
+    assert set(PathStore(root=tmp_path).load()) == {("서울역", "강남")}
 
 
 def test_store_resume_and_budget(tmp_path):
@@ -162,3 +166,37 @@ def test_outage_halts_even_when_unknown_names_answer(tmp_path):
     assert all(not o.endswith("역") for o, _ in c.seen)
     # 오류는 저장하지 않으므로 다음 실행에서 다시 묻는다
     assert PathStore(root=tmp_path).load() == {}
+
+
+class EmptyOutageClient(FakeClient):
+    """2026-12-16 20~21시 장애: 아는 이름끼리도 오류 없이 빈 경로, 모르는 이름('중화역')은 바로 '없음'."""
+
+    def get(self, kind, params, tag=""):
+        o, d = params["dptreStn"], params["arvlStn"]
+        if o in self.known and d in self.known:
+            self.calls[kind] += 1
+            self.seen.append((o, d))
+            return {"paths": [], "totalReqHr": 0, "trsitNmtm": 0}
+        return super().get(kind, params, tag)
+
+
+def test_empty_routes_during_outage_halt_and_are_asked_again(tmp_path):
+    store = PathStore(root=tmp_path)
+    budget = Budget(CallLedger(root=tmp_path), "subway_path", daily_limit=1000, reserve=0, max_errors_in_row=3)
+    c = EmptyOutageClient({"강남", "중화", "상봉", "망우", "양원"})
+    done = store.load()
+    asked = []
+    for st in ["중화", "상봉", "망우", "양원"]:
+        name, stopped = resolve_name(c, store, done, budget, name_candidates(st, st), "강남", ACFG)
+        asked.append(st)
+        assert name is None
+        if stopped:
+            break
+    # 빈 경로 세 쌍째에서 멈춘다
+    assert asked == ["중화", "상봉", "망우"] and budget.halted and "빈 경로" in budget.halted
+    # 빈 경로는 저장하지 않으므로 장애가 끝나면 진짜 이름부터 다시 묻는다('중화역' 같은 표기의 '없음'만 남는다)
+    again = PathStore(root=tmp_path).load()
+    assert all(e["status"] == "unknown" and e["o"].endswith("역") for e in again.values())
+    c2 = FakeClient({"강남", "중화"})
+    b2 = Budget(CallLedger(root=tmp_path / "b2"), "subway_path", daily_limit=1000, reserve=0, max_errors_in_row=3)
+    assert resolve_name(c2, store, again, b2, name_candidates("중화", "중화"), "강남", ACFG) == ("중화", False)

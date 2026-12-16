@@ -44,12 +44,17 @@ class PathStore:
         return self.root / "paths" / "paths.jsonl"
 
     def load(self) -> dict[tuple[str, str], dict]:
-        """(출발역 이름, 도착역 이름) → 마지막 기록. 경로가 빈 'ok' 기록(옛 수집분)은 'empty'로 바꿔 읽는다."""
+        """(출발역 이름, 도착역 이름) → 마지막 기록. 경로가 빈 기록('empty', 경로가 빈 옛 'ok')은 읽지 않아 다시 묻는다.
+
+        2026-12-16 20~21시 장애 때 '동대문역사문화공원→종각'처럼 경로가 있는 쌍도 오류 없이 빈 경로가 와서 210쌍이
+        'empty'로 저장됐다. 받은 것으로 읽으면 장애가 끝나도 그 역들을 다시 묻지 않는다.
+        """
         out = {}
         for e in read_jsonl(self.path):
             if e.get("o") and e.get("d"):
-                if e.get("status") == "ok" and not has_route(e.get("body")):
-                    e = {**e, "status": "empty"}
+                if e.get("status") == "empty" or (e.get("status") == "ok" and not has_route(e.get("body"))):
+                    out.pop((e["o"], e["d"]), None)
+                    continue
                 out[(e["o"], e["d"])] = e
         return out
 
@@ -190,13 +195,23 @@ def get_pair(client: JsonApiClient, store: PathStore, done: dict, budget: Budget
         entry = {"o": origin, "d": dest, "status": "error", "msg": str(exc)[:200]}
         done[key] = entry
         return entry
-    if entry["status"] in ("ok", "empty"):
-        # 경로를 계산한 응답일 때만 연속 오류 수를 되돌린다. 없는 이름(unknown)은 경로 계산 전에 바로 답하므로
+    budget.take(client)
+    done[key] = entry
+    if entry["status"] == "empty":
+        # 빈 경로는 '서울'처럼 여러 역에 걸린 이름일 수도, 서버 장애일 수도 있다(2026-12-16 20~21시 장애 때 정상 쌍
+        # 210개가 빈 경로로 왔다). 저장하지 않아 다음 실행에서 다시 묻고, 연속 오류로 세어 장애 중이면 멈춘다.
+        # 이번 실행 안에서는 done에 두어 다음 표기로 넘어간다('서울' → '서울역'은 ok가 와서 연속 수가 되돌려진다)
+        log.warning(f"[경로 {origin}→{dest}] 빈 경로(저장하지 않음, 다음 실행에서 다시 물음)")
+        budget.errors_in_row += 1
+        if budget.max_errors_in_row and budget.errors_in_row >= budget.max_errors_in_row:
+            budget.halted = (f"빈 경로·서버 오류가 {budget.errors_in_row}쌍 연달아 나서 멈춥니다(서버 장애로 봄). "
+                             "나중에 다시 실행하면 이어서 받습니다")
+        return entry
+    if entry["status"] == "ok":
+        # 경로를 받은 응답일 때만 연속 오류 수를 되돌린다. 없는 이름(unknown)은 경로 계산 전에 바로 답하므로
         # 서버 장애 중에도 온다(2026-12-16 20시: 진짜 이름은 코드 99, '신당역' 같은 표기는 '없음' → 멈추지 않고 15분 동안 물음)
         budget.errors_in_row = 0
-    budget.take(client)
     store.append(entry)
-    done[key] = entry
     return entry
 
 
