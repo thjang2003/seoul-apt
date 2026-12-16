@@ -299,6 +299,7 @@ details.crit > .note { max-width: 80ch; }
 .readline b { color: var(--ink); font-weight: 600; }
 .chart .grid line { stroke: var(--line); stroke-width: 1; }
 .chart .ln { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .ln.gap { stroke-opacity: 0.36; }
 .chart .dot { fill: var(--ink); stroke: var(--face); stroke-width: 2; }
 .chart .dot.now { fill: var(--accent); }
 .chart .ref { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 5 4; }

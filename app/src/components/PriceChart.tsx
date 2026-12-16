@@ -1,7 +1,9 @@
-// 선 차트: 분기 또는 연도별 값(기본은 중위 거래가). 자료가 없던 기간은 선을 끊는다.
+// 선 차트: 분기 또는 연도별 값(기본은 중위 거래가). 선은 단조 3차 곡선으로 부드럽게 그리고(점 사이에서
+// 없던 고점·저점을 만들지 않음), 자료가 없던 기간은 앞뒤 값을 옅은 선으로 이어 끊기지 않게 한다(v0.14).
 // 누르거나 끌면(키보드는 ←/→) 그 기간의 값이 차트 위 한 줄에 나온다.
 // 같은 차트로 구 대비 상대 위치·비교 단지와의 가격 비율도 그린다(fmt·refs·read로 표기만 바꾼다).
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { splitPaths } from '../lib/curve';
 import { eok, qLabel, won } from '../lib/format';
 import { niceRange } from '../lib/scale';
 import { useWidth } from '../lib/useWidth';
@@ -33,11 +35,13 @@ interface Props {
   aria?: string;
   /** 기준선 이름을 차트 안이 아니라 아래 범례로 (선이 기준선 근처를 지나 글자가 겹칠 때) */
   refKey?: boolean;
+  /** 옅은 선(자료가 없던 기간을 이은 구간) 설명 (기본: 거래가 없던 분기·해) */
+  gapLabel?: string;
 }
 
 export const periodLabel = (k: number, mode: 'q' | 'y') => (mode === 'q' ? qLabel(k) : `${k}년`);
 
-export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read, aria, refKey = false }: Props) {
+export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read, aria, refKey = false, gapLabel }: Props) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hi, setHi] = useState<number | null>(null);
   if (!pts.length) return <p className="note">표시할 거래가 없습니다.</p>;
@@ -53,14 +57,21 @@ export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read
   const x = (k: number) => m.l + ((k - k0) / span) * iw;
   const y = (v: number) => m.t + ih - ((v - rng.lo) / (rng.hi - rng.lo)) * ih;
 
-  // 이어진 기간끼리만 선으로 잇는다
-  const segs: Pt[][] = [];
-  for (const p of pts) {
-    const s = segs[segs.length - 1];
-    if (s && p.k === s[s.length - 1].k + 1) s.push(p);
-    else segs.push([p]);
-  }
-  const solo = new Set(segs.filter((s) => s.length === 1).map((s) => s[0].k));
+  // 한 곡선으로 잇되, 이어진 기간은 진한 선, 자료가 없던 기간을 건너는 구간은 옅은 선
+  const path = splitPaths(
+    pts.map((p) => p.k),
+    pts.map((p) => x(p.k)),
+    pts.map((p) => y(p.v)),
+  );
+  // 앞뒤 기간 모두 자료가 없는 점은 진한 선이 닿지 않으므로 점으로 표시한다
+  const has = new Set(pts.map((p) => p.k));
+  const solo = new Set(pts.filter((p) => !has.has(p.k - 1) && !has.has(p.k + 1)).map((p) => p.k));
+  const keys: { cls: string; label: string }[] = refKey ? refs.map((r, i) => ({ cls: i ? 'ref alt' : 'ref', label: r.label })) : [];
+  if (path.bridge)
+    keys.push({
+      cls: 'ln gap',
+      label: gapLabel ?? `옅은 선: 거래가 없던 ${mode === 'q' ? '분기' : '해'}를 앞뒤 값으로 이은 구간`,
+    });
 
   // 연도 눈금: 마지막 해부터 거꾸로, 글자가 겹치지 않을 간격으로
   const y0 = mode === 'q' ? Math.ceil(k0 / 4) : k0;
@@ -157,15 +168,8 @@ export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read
               )}
             </g>
           ))}
-          {segs
-            .filter((s) => s.length > 1)
-            .map((s) => (
-              <path
-                key={s[0].k}
-                className="ln"
-                d={s.map((p, j) => `${j ? 'L' : 'M'}${x(p.k).toFixed(1)},${y(p.v).toFixed(1)}`).join('')}
-              />
-            ))}
+          {path.bridge && <path className="ln gap" d={path.bridge} />}
+          {path.solid && <path className="ln" d={path.solid} />}
           {pts.map((p) =>
             p !== last && (mode === 'y' || solo.has(p.k)) ? <circle key={p.k} className="dot" cx={x(p.k)} cy={y(p.v)} r={4} /> : null,
           )}
@@ -181,12 +185,12 @@ export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read
           )}
         </svg>
       )}
-      {refKey && refs.length > 0 && (
+      {keys.length > 0 && (
         <p className="refkey">
-          {refs.map((r, i) => (
+          {keys.map((r) => (
             <span key={r.label}>
               <svg width="24" height="8" aria-hidden="true">
-                <line className={i ? 'ref alt' : 'ref'} x1="0" x2="24" y1="4" y2="4" />
+                <line className={r.cls} x1="2" x2="22" y1="4" y2="4" />
               </svg>
               {r.label}
             </span>

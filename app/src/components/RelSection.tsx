@@ -161,6 +161,7 @@ export function RelSection({ meta, gu, guName, unit, det, gl, gap }: Props) {
             )}
             aria={`${guName} 기준값 대비 이 단지 ㎡당 가격의 연도별 상대 위치. 아래 표로 보기에 같은 값이 있습니다.`}
             refKey
+            gapLabel={`옅은 선: 이 단지 거래가 ${minN}건 미만인 해를 앞뒤 값으로 이은 구간`}
           />
           <details className="tbl">
             <summary>표로 보기</summary>
@@ -263,6 +264,7 @@ export function RelSection({ meta, gu, guName, unit, det, gl, gap }: Props) {
                 )}
                 aria={`이 단지 ㎡당 가격 ÷ ${cname} ㎡당 가격의 연도별 비율`}
                 refKey
+                gapLabel={`옅은 선: 두 단지 중 한쪽이라도 거래가 ${minN}건 미만인 해를 앞뒤 값으로 이은 구간`}
               />
             )}
           </>

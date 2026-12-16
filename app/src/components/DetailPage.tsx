@@ -115,7 +115,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
   const idle =
     mode === 'y'
       ? `연도별 중위 거래가 · ${lastYear}년은 ${monthDay(meta.as_of)} 계약분까지`
-      : '분기별 중위 거래가 · 거래가 없는 분기는 선을 끊음';
+      : '분기별 중위 거래가 · 누르면 그 분기 값';
 
   const price = inp.mode === 'price';
   const budget = inp.cash + inp.loan;
