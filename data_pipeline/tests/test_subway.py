@@ -130,3 +130,35 @@ def test_resolve_name_gives_up_or_skips_probe(tmp_path, cands, expected):
     c = FakeClient({"강남"})
     name, stopped = resolve_name(c, store, store.load(), budget, cands, "강남", ACFG)
     assert name is expected and not stopped
+
+
+class OutageClient(FakeClient):
+    """2026-12-16 20시 장애: 아는 이름끼리는 서버 오류(코드 99), 모르는 이름은 바로 '없음'."""
+
+    def get(self, kind, params, tag=""):
+        from data_pipeline.api_client import ApiTransientError
+        o, d = params["dptreStn"], params["arvlStn"]
+        if o in self.known and d in self.known:
+            self.calls[kind] += 1
+            self.seen.append((o, d))
+            raise ApiTransientError("서버 내부 오류입니다. (code=99, http=200)")
+        return super().get(kind, params, tag)
+
+
+def test_outage_halts_even_when_unknown_names_answer(tmp_path):
+    store = PathStore(root=tmp_path)
+    budget = Budget(CallLedger(root=tmp_path), "subway_path", daily_limit=1000, reserve=0, max_errors_in_row=3)
+    c = OutageClient({"강남", "신당", "상왕십리", "왕십리", "한양대"})
+    done = store.load()
+    asked = []
+    for st in ["신당", "상왕십리", "왕십리", "한양대"]:
+        name, stopped = resolve_name(c, store, done, budget, name_candidates(st, st), "강남", ACFG)
+        asked.append(st)
+        assert name is None
+        if stopped:
+            break
+    # 서버 오류가 난 이름에서 다음 표기('신당역')로 넘어가지 않고, 세 역째에서 멈춘다
+    assert asked == ["신당", "상왕십리", "왕십리"] and budget.halted
+    assert all(not o.endswith("역") for o, _ in c.seen)
+    # 오류는 저장하지 않으므로 다음 실행에서 다시 묻는다
+    assert PathStore(root=tmp_path).load() == {}

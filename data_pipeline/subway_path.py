@@ -190,7 +190,10 @@ def get_pair(client: JsonApiClient, store: PathStore, done: dict, budget: Budget
         entry = {"o": origin, "d": dest, "status": "error", "msg": str(exc)[:200]}
         done[key] = entry
         return entry
-    budget.errors_in_row = 0
+    if entry["status"] in ("ok", "empty"):
+        # 경로를 계산한 응답일 때만 연속 오류 수를 되돌린다. 없는 이름(unknown)은 경로 계산 전에 바로 답하므로
+        # 서버 장애 중에도 온다(2026-12-16 20시: 진짜 이름은 코드 99, '신당역' 같은 표기는 '없음' → 멈추지 않고 15분 동안 물음)
+        budget.errors_in_row = 0
     budget.take(client)
     store.append(entry)
     done[key] = entry
@@ -199,7 +202,8 @@ def get_pair(client: JsonApiClient, store: PathStore, done: dict, budget: Budget
 
 def resolve_name(client: JsonApiClient, store: PathStore, done: dict, budget: Budget,
                  cands: list[str], probe: str, acfg: dict, as_origin: bool = True) -> tuple[str | None, bool]:
-    """후보 표기를 차례로 물어 API가 아는 이름을 찾는다. (찾은 이름, 오늘 한도로 멈췄는지).
+    """후보 표기를 차례로 물어 API가 아는 이름을 찾는다. (찾은 이름, 오늘 한도·연속 서버 오류로 멈췄는지).
+    서버 오류가 난 후보에서는 멈추고 (None, 멈춤 여부)를 돌려준다(그 역은 다음 실행에서 다시 맞춘다).
 
     probe는 API가 확실히 아는 상대 역(출발역을 맞출 때는 도착역, 도착역을 맞출 때는 출발역).
     """
@@ -212,4 +216,7 @@ def resolve_name(client: JsonApiClient, store: PathStore, done: dict, budget: Bu
             return None, True
         if e.get("status") == "ok":
             return c, False
+        if e.get("status") == "error":
+            # 서버 오류면 이 이름이 맞는지 알 수 없다. 다음 표기로 넘어가지 않고 이번에는 미룬다(저장하지 않음)
+            return None, bool(budget.halted)
     return None, False
