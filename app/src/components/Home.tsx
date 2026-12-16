@@ -2,10 +2,11 @@
 // 내 조건으로 찾기는 대출 금액을 직접 넣거나, 연소득으로 LTV·집값 구간 한도·DSR 중 가장 작은 값을 계산한다.
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
-import { eok, groupPyeong, groupRange, pct, won } from '../lib/format';
+import { eok, groupPyeong, groupRange, pct, rangeText, won } from '../lib/format';
 import { termYears } from '../lib/loan';
 import type { Afford, Match, Mode } from '../lib/recommend';
 import type { Inputs, LoanMode } from '../lib/storage';
+import type { PriceRange } from '../lib/rangeDrag';
 import type { Meta, RateType, Unit } from '../lib/types';
 import { BudgetScale } from './BudgetScale';
 import { CostList } from './CostList';
@@ -178,13 +179,7 @@ function YearField({ id, label, value, onChange }: { id: string; label: string; 
   );
 }
 
-/** 가격대 표기 "6억~9억", "6억 이상", "9억 이하" */
-export function rangeText(min: number | null, max: number | null): string {
-  if (min != null && max != null) return `${eok(min)}~${eok(max)}`;
-  if (min != null) return `${eok(min)} 이상`;
-  if (max != null) return `${eok(max)} 이하`;
-  return '가격대 미입력';
-}
+export { rangeText } from '../lib/format';
 
 export function Home({ meta, inp, update, sample, afford, units, matches, pending, failed }: Props) {
   const costs = meta.costs;
@@ -196,7 +191,10 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   const rateNow = inp.rate ?? lc?.rate.default ?? 0;
   const rtypes: [RateType, string][] = lc ? lc.dsr.stress.types.map((x) => [x.key, x.label]) : [];
   const rtypeNow = lc?.dsr.stress.types.find((x) => x.key === inp.rtype) ?? lc?.dsr.stress.types[0];
-  const shownMax = price ? inp.pmax : afford.small;
+  // 눈금자를 끄는 동안의 가격대(손을 떼면 inp에 저장된다). 판독부 숫자만 바로 따라간다
+  const [draft, setDraft] = useState<PriceRange | null>(null);
+  const [pmin, pmax] = draft ?? [inp.pmin, inp.pmax];
+  const shownMax = price ? pmax : afford.small;
   const b = shownMax != null && shownMax > 0 ? costBreakdown(shownMax, lim, costs) : null;
   const nComplex = new Set(matches.map((m) => m.u.id)).size;
   const order = meta.regions.map((r) => r.code);
@@ -247,10 +245,10 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
                 <p className="lab" id="ro-lab">
                   찾는 가격대 · 지금 기준 가격(추정)
                 </p>
-                <p className="big">{rangeText(inp.pmin, inp.pmax)}</p>
+                <p className="big">{rangeText(pmin, pmax)}</p>
                 <p className="sub2">
-                  {b && inp.pmax
-                    ? `${eok(inp.pmax)}에 사면 부대비용 ${won(b.total)}을 더해 모두 ${won(inp.pmax + b.total)}이 듭니다 (전용 85㎡ 이하 기준)`
+                  {b && pmax
+                    ? `${eok(pmax)}에 사면 부대비용 ${won(b.total)}을 더해 모두 ${won(pmax + b.total)}이 듭니다 (전용 85㎡ 이하 기준)`
                     : '최대 가격을 넣으면 그 가격에 살 때 드는 부대비용을 함께 보여 줍니다'}
                 </p>
               </>
@@ -274,6 +272,8 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
             costs={costs}
             loading={pending.length > 0}
             range={price ? [inp.pmin, inp.pmax] : undefined}
+            onRange={price ? ([lo, hi]) => update({ pmin: lo, pmax: hi }) : undefined}
+            onDraft={setDraft}
           />
           {b && <CostList b={b} />}
           {loanOn && lc && afford.loan && <LoanList l={afford.loan} need={afford.need ?? 0} cfg={lc} rate={rateNow} income={inp.income} debt={inp.debt} />}

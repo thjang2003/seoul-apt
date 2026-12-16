@@ -144,3 +144,11 @@ export function compareOptions(
     })
     .sort((a, b) => a.label.localeCompare(b.label, 'ko'));
 }
+
+/** 가격대 표기 "6억~9억", "6억 이상", "9억 이하" */
+export function rangeText(min: number | null, max: number | null): string {
+  if (min != null && max != null) return `${eok(min)}~${eok(max)}`;
+  if (min != null) return `${eok(min)} 이상`;
+  if (max != null) return `${eok(max)} 이하`;
+  return '가격대 미입력';
+}

@@ -75,6 +75,16 @@ table, .num, .price, .big, .v, input { font-variant-numeric: tabular-nums; }
 .needle text { fill: var(--ink); font-size: 14px; font-weight: 600; }
 /* 가격대로 찾기: 입력한 가격대를 옅은 띠로 */
 .scale .band { fill: var(--accent); opacity: 0.1; }
+/* 끌어서 가격대 고르기(v0.12): 빈 곳은 새로 긋기, 띠 안은 옮기기, 손잡이는 한쪽만 */
+.scale.pick svg { cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.scale .band-hit { fill: transparent; cursor: grab; }
+.scale.dragging svg, .scale.dragging .band-hit { cursor: grabbing; }
+.scale .grip { cursor: ew-resize; outline: none; }
+.scale .grip-hit { fill: transparent; }
+.scale .knob { fill: var(--face); stroke: var(--accent); stroke-width: 2; }
+.scale .knob-l { stroke: var(--accent); stroke-width: 1; }
+.scale .grip:focus-visible .knob { stroke-width: 3; fill: var(--accent); }
+.scale .grip:focus-visible .knob-l { stroke: var(--face); }
 /* 찾기 방식 전환 */
 .modes { margin-bottom: 18px; }
 .modes .seg { display: flex; width: 100%; max-width: 440px; }
