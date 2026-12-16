@@ -1,14 +1,16 @@
 # 역 사이 지하철 시간 (업무지구 접근성·출퇴근 준비, CLAUDE.md 11-11)
 # 자료: 서울교통공사_최단경로이동정보 (공공데이터포털 15143842, 오픈API, 이용허락범위 제한 없음,
 #       개발계정 하루 10,000회, 개발단계 자동승인. 2026-12-15 활용신청)
-# 원본 응답은 data/raw/paths/ (커밋하지 않음), 정리한 표는 data/ref/ (커밋함). 설명은 docs/subway.md
+# 원본 응답은 data/raw/paths/ (커밋하지 않음), 정리한 표는 data/ref/ (커밋함). 설명은 docs/commute.md
 
 api:
   url: https://apis.data.go.kr/B553766/path2/getShtrmPath2
   kind: subway_path            # 호출 수 장부(data/raw/_calls.json)에 쓰는 이름
   daily_limit: 10000           # 개발계정 하루 호출 한도
   reserve: 300                 # 하루 한도에서 남겨 둘 호출 수 (다른 확인용)
-  delay_sec: 0.1               # 호출 사이 대기
+  delay_sec: 0.3               # 호출 사이 대기 (2026-12-16: 0.1초로 약 250쌍을 받은 뒤 서버 오류(코드 99)가 이어짐)
+  max_retries: 3               # 한 쌍을 다시 묻는 횟수
+  max_errors_in_row: 3         # 서버 오류가 이만큼 연달아 나면 멈춘다(collect_paths_v2.py)
   # 검색 조건: 평일 아침, 최소 시간 경로, 열차 시간표 없이 경로만
   # (시간표를 넣으면 검색 시각에 따라 첫 열차 대기 시간이 흔들린다)
   search_dt: "2026-12-16 08:00:00"

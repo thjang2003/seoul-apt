@@ -16,7 +16,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from .commute import load_commute
 from .location import REF_DIR, load_location
+from .school_zone import load_school_zone
 from .settings import APP_DATA_DIR, load_config, now_kst, seoul_regions
 
 SOURCES = [
@@ -111,10 +113,15 @@ def _now_block(now_res: dict) -> dict | None:
 LOCATION_RULES = {"walk_m": 800, "walk_note": "역세권은 도보 10분(약 800m) 기준(CLAUDE.md 11-3). 거리는 직선이라 실제 걷는 길은 더 길다"}
 
 
-def _loc_list(r: dict | None) -> dict:
-    if r is None:
-        return {"sn": None, "sd": None, "hd": None}
-    return {"sn": _s(r.get("st_name")), "sd": _i(r.get("st_m")), "hd": _f(r.get("hd_m"), 1)}
+def _loc_list(r: dict | None, sz: dict | None = None, cm: dict | None = None) -> dict:
+    """목록 위치 값: 가까운 역·거리·높이 차(v0.9~), 초등학교 거리·학원 수, 업무지구 원값(v0.10~)."""
+    out = {"sn": None, "sd": None, "hd": None} if r is None else {
+        "sn": _s(r.get("st_name")), "sd": _i(r.get("st_m")), "hd": _f(r.get("hd_m"), 1)}
+    if sz is not None:
+        out.update({"el": _i(sz.get("el_m")), "ac": _i(sz.get("ac_n"))})
+    if cm is not None:
+        out["cm"] = _f(cm.get("raw"), 3)
+    return out
 
 
 def _loc_detail(r: dict) -> dict:
@@ -122,6 +129,19 @@ def _loc_detail(r: dict) -> dict:
     return {"lat": _f(r.get("lat"), 6), "lon": _f(r.get("lon"), 6), "sn": _s(r.get("st_name")), "sl": _s(r.get("st_lines")),
             "sd": _i(r.get("st_m")), "n8": _i(r.get("st_n800")), "g": _f(r.get("ground_m"), 1),
             "sg": _f(r.get("st_ground_m"), 1), "hd": _f(r.get("hd_m"), 1)}
+
+
+def _school_detail(sz: dict) -> dict:
+    """상세 학군 값: 가까운 공립 초등학교 이름·직선거리, 800m 안 수, 반경 안 학원·교습소 수와 건물 수."""
+    return {"en": _s(sz.get("el_name")), "ed": _i(sz.get("el_m")), "e8": _i(sz.get("el_n800")),
+            "an": _i(sz.get("ac_n")), "ab": _i(sz.get("ac_b"))}
+
+
+def _commute_detail(cm: dict, keys: list[str]) -> dict:
+    """상세 업무지구 시간: {key: [분, 출발역, 도보 분, 환승 수]}와 원값."""
+    out = {k: [_f(cm.get(f"{k}_min"), 1), _s(cm.get(f"{k}_from")), _f(cm.get(f"{k}_walk"), 1), _i(cm.get(f"{k}_tr"))]
+           for k in keys}
+    return {"cw": out, "cr": _f(cm.get("raw"), 3)}
 
 
 def export_all(
@@ -139,6 +159,11 @@ def export_all(
     # 단지 위치 지표 (data/ref/complex_location.csv, scripts/build_location_v1.py, v0.9~). 없으면 싣지 않는다
     loc_df = load_location()
     loc_rows = {} if loc_df is None else {r["id"]: r for r in loc_df.to_dict("records")}
+    # 학군(초등학교 거리·학원 수)과 업무지구 접근성 (scripts/build_school_zone_v1.py, build_commute_v1.py, v0.10~)
+    sz_df, cm_df = load_school_zone(), load_commute()
+    sz_rows = {} if sz_df is None else {r["id"]: r for r in sz_df.to_dict("records")}
+    cm_rows = {} if cm_df is None else {r["id"]: r for r in cm_df.to_dict("records")}
+    cm_keys = [d["key"] for d in load_config("subway")["destinations"]] if cm_rows else []
 
     for sub in ("list", "detail"):
         shutil.rmtree(out_dir / sub, ignore_errors=True)
@@ -195,6 +220,10 @@ def export_all(
             lr = loc_rows.get(r["apt_id"])
             if lr is not None and r["apt_id"] not in lc:
                 lc[r["apt_id"]] = _loc_detail(lr)
+                if r["apt_id"] in sz_rows:
+                    lc[r["apt_id"]].update(_school_detail(sz_rows[r["apt_id"]]))
+                if r["apt_id"] in cm_rows:
+                    lc[r["apt_id"]].update(_commute_detail(cm_rows[r["apt_id"]], cm_keys))
             key = (r["apt_id"], r["area_group"])
             list_rows.append({
                 "id": r["apt_id"], "g": r["area_group"], "nm": r["name"], "dong": r["dong"], "b": _i(r["built"]),
@@ -210,7 +239,8 @@ def export_all(
                 "st": bool(r.get("stale")) if pd.notna(r.get("stale")) else False,
                 "hh": _i(c.get("hh")) if c is not None else None,
                 # 가까운 역 이름·직선거리(m)·역과 높이 차(m, 단지 − 역) (v0.9~)
-                **_loc_list(loc_rows.get(r["apt_id"])),
+                **_loc_list(loc_rows.get(r["apt_id"]), sz_rows.get(r["apt_id"]) if sz_rows else None,
+                            cm_rows.get(r["apt_id"]) if cm_rows else None),
             })
             details[f"{r['apt_id']}|{r['area_group']}"] = {
                 "jibun": r["jibun"], "road": r["road"],
@@ -246,7 +276,7 @@ def export_all(
         "loan": load_config("loan"),  # 대출 한도 추정 기준값 (config/loan.yaml, 내 조건으로 찾기 → 연소득으로 계산)
         "area_groups": load_config("area_groups")["groups"],
         "area_pyeong": load_config("area_groups").get("pyeong"),  # 평형(공급면적) 어림 기준 (전용률 가정)
-        "score": load_config("score"),  # 내 기준 점수 기본 가중치·방향 (config/score.yaml)
+        "score": _score_config(load_config("score"), sz_rows, cm_rows),  # 내 기준 점수 기본값 (config/score.yaml)
         "regions": [{**r, "units": unit_counts.get(r["code"], 0)} for r in regions],
         "seoul": _area_block(res["seoul"], res["seoul_ix"], res["short_years"]),
         "gu": {
@@ -268,5 +298,27 @@ def export_all(
         meta["location"] = {**ref_meta.get("location", {}), **LOCATION_RULES,
                             "complexes": len(listed), "with_coords": len(listed & set(loc_rows)),
                             "dem_attribution": load_config("geo")["dem"]["attribution"]}
+    ref_meta = json.loads((REF_DIR / "meta.json").read_text(encoding="utf-8")) if (REF_DIR / "meta.json").exists() else {}
+    if sz_rows:
+        meta["school"] = ref_meta.get("school", {})
+    if cm_rows:
+        meta["commute"] = ref_meta.get("commute", {})
     sizes["meta.json"] = _dump(out_dir / "meta.json", meta)
     return sizes
+
+
+# 기준이 쓰는 자료: 자료 표가 없거나 값이 하나도 없으면 그 기준은 meta.score에서 뺀다(앱에 보이지 않음)
+CRIT_NEEDS = {"el": ("school", "el_m"), "ac": ("school", "ac_n"), "cm": ("commute", "raw")}
+
+
+def _score_config(cfg: dict, sz_rows: dict, cm_rows: dict) -> dict:
+    tables = {"school": sz_rows, "commute": cm_rows}
+    keep = []
+    for c in cfg["criteria"]:
+        need = CRIT_NEEDS.get(c["key"])
+        if need:
+            rows = tables[need[0]]
+            if not rows or not any(_f(r.get(need[1]), 3) is not None for r in rows.values()):
+                continue
+        keep.append(c)
+    return {**cfg, "criteria": keep}

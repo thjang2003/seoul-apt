@@ -1,0 +1,17 @@
+# 업무지구 접근성 (CLAUDE.md 11-11, 사용자 요청 2026-12-15). 설명은 docs/commute.md
+# 업무지구와 역 이름은 config/subway.yaml destinations. 여기에는 점수 계산 기준만 둔다
+#
+# 시간 = 단지 → 출발역 도보(직선거리 ÷ walk_m_per_min) + 첫 열차 대기(first_wait_min)
+#        + 지하철(응답의 열차 시각으로 첫 열차 출발 → 마지막 열차 도착. 역 정차·환승 걷기·환승 대기 포함)
+# 가까움 c = 1(full_min 이하) → 0(zero_min 이상) 직선. 원값 = Σ weight × c
+# 세 곳 모두 가까우면 가장 높고 두 곳·한 곳만 가까우면 조금씩 낮다(사용자 결정). 판교는 더하기(0.5)
+walk_m_per_min: 80        # 역세권 기준 "도보 10분 ≈ 800m"(CLAUDE.md 11-3)와 같은 가정
+first_wait_min: 3         # 출근 시간 배차 간격(2~6분 안팎)의 절반쯤. 경로 API 시간에는 첫 대기가 없다
+search_m: 1500            # 이 직선거리 안의 역에서 모두 출발해 보고 가장 빠른 쪽 (없으면 가장 가까운 역)
+full_min: 30
+zero_min: 60
+weights:
+  gangnam: 1
+  yeouido: 1
+  cbd: 1                  # 종각·광화문 중 빠른 쪽
+  pangyo: 0.5

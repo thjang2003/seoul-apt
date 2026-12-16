@@ -100,3 +100,23 @@ schools:
   keep:                       # data/ref/schools.csv 에 남길 학교
     region_prefix: ["서울특별시"]
     levels: ["초등학교", "중학교", "고등학교"]
+
+# 학원·교습소 (학군 지표, CLAUDE.md 11-3 "학원 밀집도"). 설명은 docs/school_zone.md
+academies:
+  title: 학원교습소정보 (나이스 교육정보 개방포털, 한국교육학술정보원)
+  data_go_kr_id: "15037294"
+  url: https://open.neis.go.kr/hub/acaInsTiInfo
+  service: acaInsTiInfo
+  office_code: B10            # 서울특별시교육청
+  page_size: 1000             # 한 번에 최대 1,000건
+  raw: neis/academies_B10.jsonl.gz
+  # 응답에는 좌표가 없고 도로명주소만 있다. 건물 좌표는 사용자 휴대폰에서 브이월드 도로명주소 건물(LT_C_SPBD)로 찾는다
+  keep:
+    realms: ["입시.검정 및 보습"]            # 보습·입시·논술·진학상담 등
+    realms_minus_adult: ["국제화"]           # 어학원 중 성인 과정은 뺀다
+    adult_words: ["성인"]
+
+# 학군 지표 (CLAUDE.md 11-3: 초등학교 도보 거리 + 학원 밀집도). 설명은 docs/school_zone.md
+school_zone:
+  elementary_found_types: ["공립"]   # 집 주소로 배정되는 학교만 (사립·국립은 추첨·선발)
+  academy_radius_m: 1000             # 단지에서 직선 1km 안 학원·교습소 수

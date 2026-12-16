@@ -92,7 +92,33 @@ export function CriteriaPanel({ meta, set, saved, bt, onChange, nCand }: Props) 
                   고개는 보지 않습니다.
                 </p>
               )}
-              {(c.key === 'sd' || c.key === 'hl') && meta.location && meta.location.with_coords < meta.location.complexes && (
+              {c.key === 'el' && meta.school && (
+                <p className="note">
+                  가장 가까운 공립 초등학교까지 직선거리입니다. 실제 배정 학교는 통학구역으로 정해져 가장 가까운 학교와 다를 수
+                  있습니다. 사립·국립 초등학교는 넣지 않았습니다.
+                </p>
+              )}
+              {c.key === 'ac' && meta.school && (
+                <p className="note">
+                  단지에서 직선 {meta.school.academy_radius_m.toLocaleString('ko-KR')}m 안의 입시·보습·어학 학원과 교습소 수입니다(성인
+                  과정 제외, 나이스 학원 목록 {meta.school.academies_fetched_at?.slice(0, 10) ?? ''} 기준). 학원 건물 위치는 도로명주소로
+                  찾은 근사치입니다.
+                  {meta.school.academies != null && meta.school.academies_found != null
+                    ? ` 학원·교습소 ${meta.school.academies.toLocaleString('ko-KR')}곳 중 ${meta.school.academies_found.toLocaleString('ko-KR')}곳의 건물 위치를 찾아 셌습니다.`
+                    : ''}
+                </p>
+              )}
+              {c.key === 'cm' && meta.commute && (
+                <p className="note">
+                  강남·여의도·종각/광화문까지 각각 {meta.commute.full_min}분 이하면 1, {meta.commute.zero_min}분 이상이면 0으로 매겨 더하고
+                  판교는 0.5배로 더한 값입니다(0~3.5). 시간은 걷기(직선거리, 분당 {meta.commute.walk_m_per_min}m) + 첫 열차 대기{' '}
+                  {meta.commute.first_wait_min}분 + 지하철(평일 오전 8시 최소 시간 경로의 열차 시각, 환승 포함)의 근사치입니다. 버스는
+                  넣지 않았습니다.
+                </p>
+              )}
+              {(c.key === 'sd' || c.key === 'hl' || c.key === 'el' || c.key === 'ac' || c.key === 'cm') &&
+                meta.location &&
+                meta.location.with_coords < meta.location.complexes && (
                 <p className="note">
                   위치를 찾지 못한 단지 {(meta.location.complexes - meta.location.with_coords).toLocaleString('ko-KR')}곳은{' '}
                   {cfg.missing_percentile}점입니다.

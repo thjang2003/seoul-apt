@@ -176,6 +176,8 @@ export interface Meta {
   kapt?: KaptStats;
   /** 단지 위치 지표 (v0.9~) */
   location?: LocationMeta;
+  school?: SchoolMeta;
+  commute?: CommuteMeta;
   /** 지금 기준 가격(추정) 계산 기준 (v0.8~, config/metrics.yaml now_price) */
   now_price?: NowBasis | null;
 }
@@ -272,6 +274,12 @@ export interface ListUnit {
   sn?: string | null;
   sd?: number | null;
   hd?: number | null;
+  /** 가장 가까운 공립 초등학교까지 직선거리(m, v0.10~) */
+  el?: number | null;
+  /** 직선 1km 안 입시·보습·어학 학원·교습소 수 (학원 위치를 받은 뒤, v0.10~) */
+  ac?: number | null;
+  /** 업무지구 접근성 원값 0~3.5 (v0.10~) */
+  cm?: number | null;
 }
 
 /** 앱 안에서 쓰는 단위: 목록 파일의 구 코드와 이름을 붙인다 */
@@ -377,6 +385,46 @@ export interface LocationInfo {
   g: number | null;
   sg: number | null;
   hd: number | null;
+  /** 학군(v0.10~): 가까운 공립 초등학교 이름·직선거리(m)·800m 안 수, 반경 안 학원·교습소 수·건물 수 */
+  en?: string | null;
+  ed?: number | null;
+  e8?: number | null;
+  an?: number | null;
+  ab?: number | null;
+  /** 업무지구까지 시간(v0.10~): {key: [분, 출발역, 도보 분, 환승 수]}, 원값 */
+  cw?: Record<string, [number | null, string | null, number | null, number | null]>;
+  cr?: number | null;
+}
+
+/** meta.school: 학군 지표 출처와 요약 (v0.10~) */
+export interface SchoolMeta {
+  complexes: number;
+  elementary: number;
+  elementary_source: string;
+  el_m_median: number;
+  academy_radius_m: number;
+  academy_source: string;
+  academies_fetched_at?: string;
+  buildings?: number;
+  buildings_found?: number;
+  academies?: number;
+  academies_found?: number;
+  ac_n_median?: number;
+}
+
+/** meta.commute: 업무지구 접근성 기준과 출처 (v0.10~) */
+export interface CommuteMeta {
+  source: string;
+  search_dt: string;
+  stations: number;
+  stations_with_times: number;
+  destinations: { key: string; name: string; stations: string[]; weight: number }[];
+  walk_m_per_min: number;
+  first_wait_min: number;
+  search_m: number;
+  full_min: number;
+  zero_min: number;
+  median_min: Record<string, number>;
 }
 
 /** meta.location: 위치 지표 출처와 요약 */

@@ -24,6 +24,9 @@ export function Footer({ meta }: { meta: Meta }) {
           <p>
             단지 위치: {meta.location.coords_source}. 지하철역: 국가철도공단 도시광역철도 역사정보(철도데이터포털)를 서울교통공사
             역 좌표로 검증. 역까지 거리는 직선, 높이는 근사치입니다. 표고: {meta.location.dem_attribution}.
+            {meta.school && ` 학교: ${meta.school.elementary_source}.`}
+            {meta.school?.academies_found != null && ` 학원: ${meta.school.academy_source}.`}
+            {meta.commute && ` 지하철 시간: ${meta.commute.source}.`}
           </p>
         )}
         <p>

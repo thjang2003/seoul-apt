@@ -108,3 +108,32 @@ criteria:
     basis: convention
     signal: hl
     labels: {high: 높이 차 클수록, low: 평지일수록}
+
+  # 학군 (2차 기획 2단계, v0.10, 2026-12-16. CLAUDE.md 11-3: 초등학교 도보 거리 + 학원 밀집도). 방법은 docs/school_zone.md
+  - key: el
+    name: 초등학교까지 거리
+    field: el                # 가장 가까운 공립 초등학교까지 직선거리(m). 배정 학교와 다를 수 있다
+    dir: low                 # 가까울수록 (흔히 쓰는 방향)
+    weight: 2
+    basis: convention
+    signal: el
+    labels: {high: 멀수록, low: 가까울수록}
+
+  - key: ac
+    name: 학원 수(1km 안)
+    field: ac                # 단지에서 직선 1km 안 입시·보습·어학 학원·교습소 수 (config/geo.yaml school_zone)
+    dir: high                # 많을수록 (흔히 쓰는 방향)
+    weight: 2
+    basis: convention
+    signal: ac
+    labels: {high: 많을수록, low: 적을수록}
+
+  # 업무지구 접근성 (CLAUDE.md 11-11, v0.10). 방법은 docs/commute.md, 기준값은 config/commute.yaml
+  - key: cm
+    name: 업무지구 접근성
+    field: cm                # 강남·여의도·종각/광화문 가까움(30분 이하 1 → 60분 이상 0)의 합 + 판교 0.5배 (0~3.5)
+    dir: high                # 가까울수록 (흔히 쓰는 방향)
+    weight: 2
+    basis: convention
+    signal: cm
+    labels: {high: 가까울수록, low: 멀수록}

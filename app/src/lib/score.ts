@@ -69,6 +69,12 @@ export function critValue(u: Unit, c: Criterion, s: CritSetting, year: number): 
     case 'hl':
       // 오르막이든 내리막이든 높이 차의 크기로 본다
       return u.hd != null && Number.isFinite(u.hd) ? Math.abs(u.hd) : null;
+    case 'el':
+      return fin(u.el);
+    case 'ac':
+      return fin(u.ac);
+    case 'cm':
+      return fin(u.cm);
     default:
       return null;
   }
@@ -148,6 +154,12 @@ export function critText(c: Criterion, v: number | null): string {
       return `직선 ${Math.round(v).toLocaleString('ko-KR')}m`;
     case 'hl':
       return `${v.toFixed(1)}m`;
+    case 'el':
+      return `직선 ${Math.round(v).toLocaleString('ko-KR')}m`;
+    case 'ac':
+      return `${Math.round(v).toLocaleString('ko-KR')}곳`;
+    case 'cm':
+      return `${v.toFixed(2)} / 3.5`;
     case 'jr':
       return `${Math.round(v * 100)}%`;
     case 'jg':

@@ -8,8 +8,10 @@ import pytest
 from data_pipeline.api_client import ApiRequestError
 from data_pipeline.raw_store import CallLedger
 from data_pipeline.subway_path import (
-    Budget, PathStore, fetch_entry, get_pair, is_unknown_name, name_candidates, parse_body, request_params, resolve_name,
+    Budget, PathStore, fetch_entry, get_pair, has_route, is_unknown_name, name_candidates, parse_body, request_params,
+    resolve_name,
 )
+from data_pipeline.raw_store import append_jsonl
 
 ACFG = {"url": "https://example.invalid/path", "search_dt": "2026-12-16 08:00:00", "search_type": "duration",
         "sch_incl_yn": "N", "kind": "subway_path", "daily_limit": 100, "reserve": 10}
@@ -32,20 +34,22 @@ BODY = {
 
 
 class FakeClient:
-    """JsonApiClient 대신: 이름표에 있는 역만 안다."""
+    """JsonApiClient 대신: 이름표에 있는 역만 안다. empty에 있는 이름은 오류 없이 빈 경로를 준다('서울'처럼)."""
 
-    def __init__(self, known: set[str]):
-        self.known = known
+    def __init__(self, known: set[str], empty: set[str] = frozenset()):
+        self.known, self.empty = known, empty
         self.calls = Counter()
         self.seen: list[tuple[str, str]] = []
 
     def get(self, kind, params, tag=""):
         self.calls[kind] += 1
-        o, d = params["dptreStnNm"], params["arvlStnNm"]
+        o, d = params["dptreStn"], params["arvlStn"]
         self.seen.append((o, d))
+        if o in self.empty or d in self.empty:
+            return {"paths": [], "totalReqHr": 0, "trsitNmtm": 0}
         if o not in self.known or d not in self.known:
             raise ApiRequestError("출발역명 또는 도착역명이 존재하지 않습니다. (code=10, http=200)", "10", 200)
-        return {"paths": [], "totalReqHr": 600}
+        return BODY
 
 
 def test_parse_body_segments_and_totals():
@@ -71,10 +75,10 @@ def test_unknown_name_is_told_apart_from_gateway_parameter_error():
     assert not is_unknown_name(ApiRequestError("검색일시 형식이 올바르지 않습니다 (code=11)", "11"))
 
 
-def test_request_params_send_both_parameter_names():
+def test_request_params_send_only_new_parameter_names():
     p = request_params("노원", "강남", ACFG)
-    assert p["dptreStnNm"] == p["dptreStn"] == "노원" and p["arvlStnNm"] == p["arvlStn"] == "강남"
-    assert p["schInclYn"] == "N" and p["searchType"] == "duration" and p["dataType"] == "JSON"
+    assert p["dptreStn"] == "노원" and p["arvlStn"] == "강남" and p["stationValueType"] == "name"
+    assert "dptreStnNm" not in p and "arvlStnNm" not in p
 
 
 def test_fetch_entry_marks_unknown_names(tmp_path):
@@ -82,6 +86,21 @@ def test_fetch_entry_marks_unknown_names(tmp_path):
     assert fetch_entry(c, "노원", "강남", ACFG)["status"] == "ok"
     e = fetch_entry(c, "없는역", "강남", ACFG)
     assert e["status"] == "unknown" and "body" not in e
+
+
+def test_empty_route_is_not_ok_and_name_moves_on(tmp_path):
+    # 2026-12-16: '서울'은 오류 없이 구간 0개·0초를 줬다. 'ok'로 두면 서울역이 모든 업무지구까지 0분이 된다
+    assert has_route(BODY) and not has_route({"paths": [], "totalReqHr": 0}) and not has_route(None)
+    c = FakeClient({"강남", "서울역"}, empty={"서울"})
+    assert fetch_entry(c, "서울", "강남", ACFG)["status"] == "empty"
+    store = PathStore(root=tmp_path)
+    # 옛 수집분(경로가 빈데 'ok')도 다시 읽을 때 'empty'로 본다
+    append_jsonl(store.path, {"o": "서울", "d": "강남", "status": "ok", "body": {"paths": [], "totalReqHr": 0}})
+    done = store.load()
+    assert done[("서울", "강남")]["status"] == "empty"
+    budget = Budget(CallLedger(root=tmp_path), "subway_path", daily_limit=100, reserve=0)
+    name, stopped = resolve_name(c, store, done, budget, name_candidates("서울", "서울"), "강남", ACFG)
+    assert (name, stopped) == ("서울역", False) and c.seen == [("서울", "강남"), ("서울역", "강남")]
 
 
 def test_store_resume_and_budget(tmp_path):

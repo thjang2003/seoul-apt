@@ -6,7 +6,7 @@
 - 원본 응답은 data/raw/paths/paths.jsonl에 출발역·도착역 한 쌍마다 한 줄로 쌓는다. 이미 받은 쌍은 건너뛴다(재개 가능).
   역 이름을 API가 모르면(오류 10) 그 결과도 적어 두고 다른 표기로 다시 묻는다.
 - 인증키는 settings.get_service_key()로만 읽고 로그·파일에 남기지 않는다.
-- 설정은 config/subway.yaml, 설명은 docs/subway.md.
+- 설정은 config/subway.yaml, 설명은 docs/commute.md.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .api_client import ApiRequestError, JsonApiClient
+from .api_client import ApiRequestError, ApiTransientError, JsonApiClient
 from .raw_store import CallLedger, append_jsonl, read_jsonl
 from .settings import RAW_DIR, now_kst
 
@@ -44,8 +44,14 @@ class PathStore:
         return self.root / "paths" / "paths.jsonl"
 
     def load(self) -> dict[tuple[str, str], dict]:
-        """(출발역 이름, 도착역 이름) → 마지막 기록."""
-        return {(e["o"], e["d"]): e for e in read_jsonl(self.path) if e.get("o") and e.get("d")}
+        """(출발역 이름, 도착역 이름) → 마지막 기록. 경로가 빈 'ok' 기록(옛 수집분)은 'empty'로 바꿔 읽는다."""
+        out = {}
+        for e in read_jsonl(self.path):
+            if e.get("o") and e.get("d"):
+                if e.get("status") == "ok" and not has_route(e.get("body")):
+                    e = {**e, "status": "empty"}
+                out[(e["o"], e["d"])] = e
+        return out
 
     def append(self, entry: dict) -> None:
         append_jsonl(self.path, entry)
@@ -54,10 +60,13 @@ class PathStore:
 # ---------------------------------------------------------------- 요청과 응답
 
 def request_params(origin: str, dest: str, acfg: dict) -> dict:
-    """요청 변수. 공공데이터포털 명세(dptreStnNm·arvlStnNm)와 swagger(dptreStn·arvlStn) 이름이 달라 둘 다 보낸다."""
+    """요청 변수. 새 이름(dptreStn·arvlStn + stationValueType=name)만 보낸다.
+
+    2026-12-16 확인: 옛 이름(dptreStnNm·arvlStnNm)과 함께 보내면 "신규 파라미터와 구 파라미터는 함께 사용할 수
+    없습니다"(오류 22), 옛 이름만 보내면 HTTP 에러(오류 04)가 난다.
+    """
     return {
         "dataType": "JSON",
-        "dptreStnNm": origin, "arvlStnNm": dest,
         "dptreStn": origin, "arvlStn": dest, "stationValueType": "name",
         "searchDt": acfg["search_dt"],
         "searchType": acfg.get("search_type", "duration"),
@@ -66,11 +75,18 @@ def request_params(origin: str, dest: str, acfg: dict) -> dict:
 
 
 def make_client(service_key: str, acfg: dict) -> JsonApiClient:
-    return JsonApiClient(service_key=service_key, urls={"path": acfg["url"]}, delay=float(acfg.get("delay_sec", 0)))
+    return JsonApiClient(service_key=service_key, urls={"path": acfg["url"]}, delay=float(acfg.get("delay_sec", 0)),
+                         max_retries=int(acfg.get("max_retries", 5)))
+
+
+def has_route(body: dict | None) -> bool:
+    """응답에 경로가 들어 있는가. 2026-12-16: '서울'처럼 여러 역에 걸린 이름은 오류 없이 빈 경로(구간 0개, 0초)를 준다."""
+    return bool(body) and bool(body.get("paths")) and (_int(body.get("totalReqHr")) or 0) > 0
 
 
 def fetch_entry(client: JsonApiClient, origin: str, dest: str, acfg: dict) -> dict:
-    """한 쌍을 받아 저장할 항목을 만든다. API가 역 이름을 모르면 status 'unknown'(예외를 던지지 않음)."""
+    """한 쌍을 받아 저장할 항목을 만든다. API가 역 이름을 모르면 status 'unknown', 경로가 비었으면 'empty'
+    (둘 다 예외를 던지지 않고, 역 이름 맞추기에서 다음 표기로 넘어간다)."""
     entry = {"o": origin, "d": dest, "fetched_at": now_kst().isoformat(timespec="seconds"),
              "search_dt": acfg["search_dt"], "search_type": acfg.get("search_type", "duration")}
     try:
@@ -79,7 +95,7 @@ def fetch_entry(client: JsonApiClient, origin: str, dest: str, acfg: dict) -> di
         if is_unknown_name(exc):
             return {**entry, "status": "unknown", "msg": str(exc)}
         raise
-    return {**entry, "status": "ok", "body": body}
+    return {**entry, "status": "ok" if has_route(body) else "empty", "body": body}
 
 
 def _int(v) -> int | None:
@@ -139,9 +155,11 @@ def name_candidates(name: str, full_name: str | None = None, override: str | Non
 class Budget:
     """오늘 남은 호출 수 (장부 기준). 다 쓰면 멈춘다."""
 
-    def __init__(self, ledger: CallLedger, kind: str, daily_limit: int, reserve: int):
+    def __init__(self, ledger: CallLedger, kind: str, daily_limit: int, reserve: int, max_errors_in_row: int = 0):
         self.ledger, self.kind = ledger, kind
         self.left = max(0, int(daily_limit) - int(reserve) - ledger.used_today(kind))
+        # 서버 오류가 연달아 이 수만큼 나면 멈춘다(0이면 멈추지 않음). 멈춘 까닭은 halted에 적는다
+        self.max_errors_in_row, self.errors_in_row, self.halted = int(max_errors_in_row), 0, None
 
     def take(self, client: JsonApiClient) -> None:
         """client가 센 호출 수를 장부에 옮기고 남은 수를 줄인다."""
@@ -158,9 +176,21 @@ def get_pair(client: JsonApiClient, store: PathStore, done: dict, budget: Budget
     key = (origin, dest)
     if key in done:
         return done[key]
-    if budget.left <= 0:
+    if budget.left <= 0 or budget.halted:
         return None
-    entry = fetch_entry(client, origin, dest, acfg)
+    try:
+        entry = fetch_entry(client, origin, dest, acfg)
+    except ApiTransientError as exc:
+        # 같은 쌍에서 서버 오류(코드 99 등)가 되풀이되면 이번 실행에서는 건너뛴다. 저장하지 않으므로 다시 실행하면 또 묻는다
+        log.warning(f"[경로 {origin}→{dest}] 건너뜀: {exc}")
+        budget.take(client)
+        budget.errors_in_row += 1
+        if budget.max_errors_in_row and budget.errors_in_row >= budget.max_errors_in_row:
+            budget.halted = f"서버 오류가 {budget.errors_in_row}쌍 연달아 나서 멈춥니다. 나중에 다시 실행하면 이어서 받습니다"
+        entry = {"o": origin, "d": dest, "status": "error", "msg": str(exc)[:200]}
+        done[key] = entry
+        return entry
+    budget.errors_in_row = 0
     budget.take(client)
     store.append(entry)
     done[key] = entry
