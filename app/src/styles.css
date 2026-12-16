@@ -11,6 +11,7 @@
   --bink: #f2f2f3;
   --bink2: #a9acb2;
   --accent: #ff4f00;
+  --bad: light-dark(#b42318, #ff8a7a);
   --font: 'Geist', 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo',
     'Noto Sans KR', sans-serif;
 }
@@ -85,6 +86,15 @@ table, .num, .price, .big, .v, input { font-variant-numeric: tabular-nums; }
 .scale .knob-l { stroke: var(--accent); stroke-width: 1; }
 .scale .grip:focus-visible .knob { stroke-width: 3; fill: var(--accent); }
 .scale .grip:focus-visible .knob-l { stroke: var(--face); }
+/* 움직임(v0.12): 띠는 서서히 나타나고 사라지며, 잡은 손잡이는 채워진다 */
+.scale .band { transition: opacity 0.22s ease; }
+.scale .band.off { opacity: 0; }
+.scale .knob, .scale .knob-l { transition: fill 0.15s ease, stroke 0.15s ease; }
+.scale .grip.active .knob { fill: var(--accent); }
+.scale .grip.active .knob-l { stroke: var(--face); }
+@media (prefers-reduced-motion: reduce) {
+  .scale .band, .scale .knob, .scale .knob-l { transition: none; }
+}
 /* 찾기 방식 전환 */
 .modes { margin-bottom: 18px; }
 .modes .seg { display: flex; width: 100%; max-width: 440px; }
@@ -136,6 +146,13 @@ legend .cnt { font-weight: 400; color: var(--ink2); margin-left: 6px; }
 }
 .inp .unit { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--ink2); pointer-events: none; }
 .hint { font-size: 14px; color: var(--ink2); margin-top: 6px; }
+/* 맞지 않는 입력(최대 가격 < 최소 가격, v0.12) */
+.field.bad .inp input { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.hint .err { display: block; color: var(--bad); font-weight: 600; margin-top: 2px; }
+/* 시작 화면 위쪽 입력(v0.12): 넣은 값에 맞춰 아래에 결과가 나온다 */
+.inputs { display: grid; gap: 22px; padding-bottom: 26px; margin-bottom: 22px; border-bottom: 1px solid var(--line); }
+.inputs > .seg { display: flex; width: 100%; max-width: 440px; }
+.inputs > .seg button { flex: 1; font-weight: 600; }
 fieldset { border: 0; margin: 0; padding: 0; }
 .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 6px; }
 .keys.wide { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }

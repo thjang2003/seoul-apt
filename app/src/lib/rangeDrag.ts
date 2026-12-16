@@ -116,3 +116,14 @@ export function keyTo(
   if (which === 'lo') return [Math.max(0, Math.min(lo + d, hi - step)), hi];
   return [lo, Math.min(D, Math.max(hi + d, lo + step))];
 }
+
+/** 숫자 [최소, 최대]를 간격에 맞춰 반올림한 가격대 (움직이는 동안 글자로 보여 줄 값) */
+export function snapRange(lo: number, hi: number, step: number, D: number): PriceRange {
+  return toRange(Math.round(lo / step) * step, Math.round(hi / step) * step, D);
+}
+
+/** 0~1 진행도 → 처음엔 빠르고 끝에서 천천히 멈추는 곡선 (띠가 미끄러져 자리 잡는 느낌) */
+export function easeOut(k: number): number {
+  const t = Math.min(1, Math.max(0, k));
+  return 1 - (1 - t) ** 3;
+}

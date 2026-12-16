@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clickTo, dragTo, keyTo, pickMode, rangeDomain, snapStep, toRange, valueAt } from './rangeDrag';
+import { clickTo, dragTo, easeOut, keyTo, pickMode, rangeDomain, snapRange, snapStep, toRange, valueAt } from './rangeDrag';
 
 describe('rangeDomain', () => {
   const prices = Array.from({ length: 100 }, (_, i) => (i + 1) * 2000); // 2천만~20억
@@ -103,5 +103,19 @@ describe('clickTo · toRange · keyTo', () => {
     expect(keyTo('End', 'hi', 100000, 200000, 5000, 400000)).toEqual([100000, 400000]);
     expect(keyTo('End', 'lo', 100000, 200000, 5000, 400000)).toEqual([195000, 200000]);
     expect(keyTo('a', 'lo', 100000, 200000, 5000, 400000)).toBeNull();
+  });
+});
+
+describe('snapRange · easeOut', () => {
+  it('움직이는 동안 글자는 간격에 맞춘 값, 양 끝은 제한 없음', () => {
+    expect(snapRange(61200, 88900, 5000, 400000)).toEqual([60000, 90000]);
+    expect(snapRange(1200, 399000, 5000, 400000)).toEqual([null, null]);
+  });
+  it('처음엔 빠르고 끝에서 천천히, 0~1 밖은 자른다', () => {
+    expect(easeOut(0)).toBe(0);
+    expect(easeOut(1)).toBe(1);
+    expect(easeOut(0.5)).toBeCloseTo(0.875);
+    expect(easeOut(-1)).toBe(0);
+    expect(easeOut(2)).toBe(1);
   });
 });

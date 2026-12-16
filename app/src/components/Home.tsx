@@ -1,4 +1,5 @@
-// 시작 화면: 찾기 방식(가격대로 찾기 / 내 조건으로 찾기), 가격 표시와 분포 눈금자, 그 아래 입력.
+// 시작 화면: 찾기 방식(가격대로 찾기 / 내 조건으로 찾기), 가격대·예산·대출 입력, 그 결과(가격 표시와 분포 눈금자),
+// 그 아래 평형·지역·필터. (v0.12: 입력을 결과 위로 옮김 — 넣은 값에 맞춰 아래에 결과가 나오게)
 // 내 조건으로 찾기는 대출 금액을 직접 넣거나, 연소득으로 LTV·집값 구간 한도·DSR 중 가장 작은 값을 계산한다.
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
@@ -41,15 +42,18 @@ function MoneyField({
   value,
   onChange,
   empty = '만원 단위로 입력',
+  error,
 }: {
   id: string;
   label: string;
   value: number | null;
   onChange: (v: number | null) => void;
   empty?: string;
+  /** 맞지 않는 값일 때 알림(칸을 붉게 하고 안내 대신 보여 준다) */
+  error?: string;
 }) {
   return (
-    <div className="field">
+    <div className={`field${error ? ' bad' : ''}`}>
       <label htmlFor={id}>{label}</label>
       <div className="inp">
         <input
@@ -58,6 +62,8 @@ function MoneyField({
           autoComplete="off"
           enterKeyHint="done"
           placeholder="0"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={`${id}-hint`}
           value={value ? String(value) : ''}
           onChange={(e) => {
             const d = e.target.value.replace(/[^0-9]/g, '').slice(0, 8);
@@ -66,7 +72,10 @@ function MoneyField({
         />
         <span className="unit">만원</span>
       </div>
-      <p className="hint">{value ? won(value) : empty}</p>
+      <p className="hint" id={`${id}-hint`} role={error ? 'alert' : undefined}>
+        {value ? won(value) : empty}
+        {error && <span className="err">{error}</span>}
+      </p>
     </div>
   );
 }
@@ -194,6 +203,21 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   // 눈금자를 끄는 동안의 가격대(손을 떼면 inp에 저장된다). 판독부 숫자만 바로 따라간다
   const [draft, setDraft] = useState<PriceRange | null>(null);
   const [pmin, pmax] = draft ?? [inp.pmin, inp.pmax];
+  // 입력칸에 적었지만 최대 < 최소라 반영하지 않은 가격대. 고칠 때까지 그래프·목록은 전 가격대 그대로 둔다
+  const [pend, setPend] = useState<{ min: number | null; max: number | null; edited: 'min' | 'max' } | null>(null);
+  const fMin = pend ? pend.min : inp.pmin;
+  const fMax = pend ? pend.max : inp.pmax;
+  const badRange = fMin != null && fMax != null && fMax < fMin;
+  const setPrice = (min: number | null, max: number | null, edited: 'min' | 'max') => {
+    if (min != null && max != null && max < min) setPend({ min, max, edited });
+    else {
+      setPend(null);
+      update({ pmin: min, pmax: max });
+    }
+  };
+  const rangeErr = badRange
+    ? `최대 가격이 최소 가격(${eok(fMin)})보다 작습니다. 고칠 때까지 아래 그래프와 목록은 전 가격대(${rangeText(inp.pmin, inp.pmax)})로 둡니다.`
+    : undefined;
   const shownMax = price ? pmax : afford.small;
   const b = shownMax != null && shownMax > 0 ? costBreakdown(shownMax, lim, costs) : null;
   const nComplex = new Set(matches.map((m) => m.u.id)).size;
@@ -212,7 +236,7 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   let why = '';
   if (!inp.gus.length) why = '희망 지역을 1곳 이상 고르세요.';
   else if (price && inp.pmin == null && inp.pmax == null) why = '찾을 가격대를 입력하세요.';
-  else if (price && inp.pmin != null && inp.pmax != null && inp.pmin > inp.pmax) why = '최소 가격이 최대 가격보다 큽니다.';
+  else if (price && badRange) why = '최대 가격이 최소 가격보다 작습니다. 가격대를 고쳐 주세요.';
   else if (!price && afford.small == null) why = loanOn ? '보유 현금과 연소득을 입력하세요.' : '보유 현금과 대출 가능 금액을 입력하세요.';
   else if (pending.length) why = '단지 자료를 불러오는 중입니다.';
   const ready = !why;
@@ -238,6 +262,99 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
                 ? '원하는 가격대와 지역을 넣으면 지금 기준 가격(최근 거래를 시세 흐름에 맞춘 추정치)이 그 안인 단지를 보여 줍니다.'
                 : '보유 현금과 대출로 부대비용까지 내고 살 수 있는 최대 가격을 계산해 그 안의 단지를 보여 줍니다.'}
             </p>
+          </div>
+          <div className="inputs">
+            {sample && <p className="note sample">처음 보여 드리는 예시 입력값입니다. 내 조건으로 바꿔 보세요.</p>}
+            {price ? (
+              <div className="money">
+                <MoneyField
+                  id="pmin"
+                  label="최소 가격"
+                  value={fMin}
+                  onChange={(v) => setPrice(v, fMax, 'min')}
+                  empty="비우면 제한 없음"
+                  error={rangeErr && pend?.edited === 'min' ? rangeErr : undefined}
+                />
+                <MoneyField
+                  id="pmax"
+                  label="최대 가격"
+                  value={fMax}
+                  onChange={(v) => setPrice(fMin, v, 'max')}
+                  empty="비우면 제한 없음"
+                  error={rangeErr && pend?.edited !== 'min' ? rangeErr : undefined}
+                />
+              </div>
+            ) : (
+              <>
+                {lc && <Seg label="대출 금액 입력 방식" value={inp.lmode} onChange={(v) => update({ lmode: v })} options={LMODES} />}
+                {!loanOn ? (
+                  <div className="money">
+                    <MoneyField id="cash" label="보유 현금" value={inp.cash} onChange={(v) => update({ cash: v ?? 0 })} />
+                    <MoneyField id="loan" label="대출 가능 금액" value={inp.loan} onChange={(v) => update({ loan: v ?? 0 })} />
+                  </div>
+                ) : (
+                  lc && (
+                    <>
+                      <div className="money">
+                        <MoneyField id="cash" label="보유 현금" value={inp.cash} onChange={(v) => update({ cash: v ?? 0 })} />
+                        <MoneyField
+                          id="income"
+                          label="연소득 (대출받는 사람)"
+                          value={inp.income}
+                          onChange={(v) => update({ income: v ?? 0 })}
+                          empty="세전 연소득을 만원 단위로"
+                        />
+                        <MoneyField
+                          id="debt"
+                          label="기존 대출의 연간 원리금"
+                          value={inp.debt}
+                          onChange={(v) => update({ debt: v ?? 0 })}
+                          empty="신용대출·할부 등이 없으면 비워 두세요"
+                        />
+                      </div>
+                      <div className="money">
+                        <RateField
+                          id="rate"
+                          label="금리"
+                          value={inp.rate}
+                          placeholder={String(lc.rate.default)}
+                          hint={`${inp.rate == null ? '비우면' : '기본값'} ${lc.rate.default}% · ${lc.rate.basis}`}
+                          onChange={(v) => update({ rate: v })}
+                        />
+                        <IntField
+                          id="years"
+                          label="만기"
+                          value={inp.years}
+                          unit="년"
+                          max={50}
+                          hint={
+                            termYears(inp.years, lc) !== inp.years
+                              ? `${termYears(inp.years, lc)}년으로 계산합니다 (서울은 최장 ${lc.dsr.max_years}년)`
+                              : `서울(규제지역)은 최장 ${lc.dsr.max_years}년`
+                          }
+                          onChange={(v) => update({ years: v })}
+                        />
+                      </div>
+                      <fieldset>
+                        <legend>금리 유형</legend>
+                        <Seg label="금리 유형" value={inp.rtype} onChange={(v) => update({ rtype: v })} options={rtypes} />
+                        {rtypeNow && (
+                          <p className="hint">
+                            DSR을 계산할 때 스트레스 금리 {(lc.dsr.stress.rate * rtypeNow.ratio).toFixed(1)}%p를 더합니다 ({rtypeNow.label}{' '}
+                            {pct(rtypeNow.ratio, 0, false)} 반영)
+                          </p>
+                        )}
+                      </fieldset>
+                      <label className="chk">
+                        <input type="checkbox" checked={inp.first} onChange={(e) => update({ first: e.target.checked })} />
+                        생애최초 주택 구입 (LTV {pct(lc.ltv.first_home, 0, false)}, 6개월 안에 전입)
+                      </label>
+                      {inp.first && <p className="hint">부대비용에는 생애최초 취득세 감면을 넣지 않았습니다(감면 전 금액으로 계산).</p>}
+                    </>
+                  )
+                )}
+              </>
+            )}
           </div>
           <div className="readout">
             {price ? (
@@ -272,7 +389,14 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
             costs={costs}
             loading={pending.length > 0}
             range={price ? [inp.pmin, inp.pmax] : undefined}
-            onRange={price ? ([lo, hi]) => update({ pmin: lo, pmax: hi }) : undefined}
+            onRange={
+              price
+                ? ([lo, hi]) => {
+                    setPend(null);
+                    update({ pmin: lo, pmax: hi });
+                  }
+                : undefined
+            }
             onDraft={setDraft}
           />
           {b && <CostList b={b} />}
@@ -318,84 +442,6 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
 
       <section className="band ctrl">
         <div className="wrap">
-          {sample && <p className="note sample">처음 보여 드리는 예시 입력값입니다. 내 조건으로 바꿔 보세요.</p>}
-          {price ? (
-            <div className="money">
-              <MoneyField id="pmin" label="최소 가격" value={inp.pmin} onChange={(v) => update({ pmin: v })} empty="비우면 제한 없음" />
-              <MoneyField id="pmax" label="최대 가격" value={inp.pmax} onChange={(v) => update({ pmax: v })} empty="비우면 제한 없음" />
-            </div>
-          ) : (
-            <>
-              {lc && <Seg label="대출 금액 입력 방식" value={inp.lmode} onChange={(v) => update({ lmode: v })} options={LMODES} />}
-              {!loanOn ? (
-                <div className="money">
-                  <MoneyField id="cash" label="보유 현금" value={inp.cash} onChange={(v) => update({ cash: v ?? 0 })} />
-                  <MoneyField id="loan" label="대출 가능 금액" value={inp.loan} onChange={(v) => update({ loan: v ?? 0 })} />
-                </div>
-              ) : (
-                lc && (
-                  <>
-                    <div className="money">
-                      <MoneyField id="cash" label="보유 현금" value={inp.cash} onChange={(v) => update({ cash: v ?? 0 })} />
-                      <MoneyField
-                        id="income"
-                        label="연소득 (대출받는 사람)"
-                        value={inp.income}
-                        onChange={(v) => update({ income: v ?? 0 })}
-                        empty="세전 연소득을 만원 단위로"
-                      />
-                      <MoneyField
-                        id="debt"
-                        label="기존 대출의 연간 원리금"
-                        value={inp.debt}
-                        onChange={(v) => update({ debt: v ?? 0 })}
-                        empty="신용대출·할부 등이 없으면 비워 두세요"
-                      />
-                    </div>
-                    <div className="money">
-                      <RateField
-                        id="rate"
-                        label="금리"
-                        value={inp.rate}
-                        placeholder={String(lc.rate.default)}
-                        hint={`${inp.rate == null ? '비우면' : '기본값'} ${lc.rate.default}% · ${lc.rate.basis}`}
-                        onChange={(v) => update({ rate: v })}
-                      />
-                      <IntField
-                        id="years"
-                        label="만기"
-                        value={inp.years}
-                        unit="년"
-                        max={50}
-                        hint={
-                          termYears(inp.years, lc) !== inp.years
-                            ? `${termYears(inp.years, lc)}년으로 계산합니다 (서울은 최장 ${lc.dsr.max_years}년)`
-                            : `서울(규제지역)은 최장 ${lc.dsr.max_years}년`
-                        }
-                        onChange={(v) => update({ years: v })}
-                      />
-                    </div>
-                    <fieldset>
-                      <legend>금리 유형</legend>
-                      <Seg label="금리 유형" value={inp.rtype} onChange={(v) => update({ rtype: v })} options={rtypes} />
-                      {rtypeNow && (
-                        <p className="hint">
-                          DSR을 계산할 때 스트레스 금리 {(lc.dsr.stress.rate * rtypeNow.ratio).toFixed(1)}%p를 더합니다 ({rtypeNow.label}{' '}
-                          {pct(rtypeNow.ratio, 0, false)} 반영)
-                        </p>
-                      )}
-                    </fieldset>
-                    <label className="chk">
-                      <input type="checkbox" checked={inp.first} onChange={(e) => update({ first: e.target.checked })} />
-                      생애최초 주택 구입 (LTV {pct(lc.ltv.first_home, 0, false)}, 6개월 안에 전입)
-                    </label>
-                    {inp.first && <p className="hint">부대비용에는 생애최초 취득세 감면을 넣지 않았습니다(감면 전 금액으로 계산).</p>}
-                  </>
-                )
-              )}
-            </>
-          )}
-
           <fieldset>
             <legend>
               평형 <span className="cnt">{inp.groups.length ? `${inp.groups.length}개 선택` : '고르지 않으면 전체'}</span>
