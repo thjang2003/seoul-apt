@@ -25,3 +25,6 @@ app/dist/
 # OS·편집기
 .DS_Store
 *.swp
+
+# 휴대폰용 수집 프로그램 등 생성물
+build/
