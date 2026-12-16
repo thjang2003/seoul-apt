@@ -55,8 +55,9 @@ python3 scripts/backtest_signals_v4.py    # 점수 기준 검증에 두 기준 �
 
 - 나이스 자료에는 좌표가 없고 도로명주소만 있다. 주소 문자열에서 구·도로명·건물번호(본번-부번)를 읽고(99.91%), 같은 건물에 든 학원을 묶으면 **7,619개 건물**이다.
 - 건물 좌표는 단지 좌표처럼 사용자 아이폰(a-Shell)에서 브이월드 2D 데이터 API의 도로명주소 건물(`LT_C_SPBD`)로 찾는다. 이 클라우드 환경은 브이월드 서버가 요청을 끊어서다(`docs/phase2_sources.md`). 브이월드 지오코더는 결과 저장 금지라 쓰지 않는다.
-  - 프로그램: `scripts/make_phone_academies_v1.py`가 만드는 `geo3.py`(건물 목록이 들어 있음, 본문은 `scripts/phone_vworld_academies_v1.py`). 안내 아티팩트 "아이폰으로 단지 좌표 받기"의 "학원 건물 위치 받기"에서 복사한다.
-  - 찾는 순서: 도로명 + 건물 본번·부번 → 도로명 + 본번. 도로명은 이름으로 묻고, 이름 속성이 안 맞으면 실거래 자료에서 얻은 도로명코드(7,619곳 중 5,833곳)로 묻는다.
+  - 프로그램: `scripts/make_phone_academies_v2.py`가 만드는 `geo3.py`(건물 목록이 들어 있음, 본문은 `scripts/phone_vworld_academies_v2.py`). 안내 아티팩트 "아이폰으로 단지 좌표 받기"의 "학원 건물 위치 받기"에서 복사한다.
+  - 찾는 순서: 도로명(`rd_nm`) + 건물번호(`buld_no`) "본번-부번" → "본번" → `buld_no` like 본번. 받은 건물 중 도로명·건물번호·구(`sigungu`·`gu`)가 맞는 것만 쓴다. 다른 구에만 있으면 "othergu"로 못 찾음 처리한다.
+  - 브이월드 도로명주소 건물에는 시군구코드·도로명코드 속성이 없다(2026-12-16 사용자 휴대폰에서 확인). 그래서 v1의 도로명코드 대신 구 이름으로 가린다.
   - 결과 `academy_coords.csv`(건물 ID, 찾은 방법, 건물 면 중심 좌표)를 안내 페이지에서 올리면 저장소의 `academies` 묶음에 쌓인다. 내려받아 `data/raw/neis/academy_coords_phone.csv`에 두면 `build_school_zone_v1.py`가 `data/ref/academy_buildings.csv`(커밋함)를 만든다.
 - 학원 수: 단지 좌표에서 직선 1km(`school_zone.academy_radius_m`) 안 건물의 학원·교습소 수를 더한다. 상세에는 학원이 든 건물 수도 보여 준다.
 - 좌표를 못 찾은 건물의 학원은 세지 않는다. 찾은 비율은 `meta.json`의 `school.academies_found`로 화면에 적는다.
