@@ -49,7 +49,7 @@ python3 scripts/backtest_signals_v4.py   # 점수 기준 검증에 업무지구 
 
 ## 3. 단지에서 업무지구까지 시간과 점수
 
-`config/commute.yaml`에 둔 기준값(만들 때 사용자와 확인, CLAUDE.md 11-11):
+`config/commute.yaml`에 둔 기준값(2026-12-16 사용자 확인, CLAUDE.md 11-11·11-15):
 
 | 값 | 기본 | 뜻 |
 |---|---|---|
