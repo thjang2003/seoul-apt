@@ -118,5 +118,59 @@
   "academies": 15326,
   "academies_found": 15311,
   "ac_n_median": 97
+ },
+ "commute": {
+  "built_at": "2026-12-16T21:49:33+09:00",
+  "source": "서울교통공사_최단경로이동정보 (공공데이터포털 15143842), 평일 오전 8시 최소 시간 경로",
+  "search_dt": "2026-12-16 08:00:00",
+  "stations": 405,
+  "stations_with_times": 405,
+  "complexes": 5711,
+  "destinations": [
+   {
+    "key": "gangnam",
+    "name": "강남",
+    "stations": [
+     "강남"
+    ],
+    "weight": 1
+   },
+   {
+    "key": "yeouido",
+    "name": "여의도",
+    "stations": [
+     "여의도"
+    ],
+    "weight": 1
+   },
+   {
+    "key": "cbd",
+    "name": "종각·광화문",
+    "stations": [
+     "종각",
+     "광화문"
+    ],
+    "weight": 1
+   },
+   {
+    "key": "pangyo",
+    "name": "판교",
+    "stations": [
+     "판교"
+    ],
+    "weight": 0.5
+   }
+  ],
+  "walk_m_per_min": 80,
+  "first_wait_min": 3,
+  "search_m": 1500,
+  "full_min": 30,
+  "zero_min": 60,
+  "median_min": {
+   "gangnam": 40.7,
+   "yeouido": 36.0,
+   "cbd": 38.0,
+   "pangyo": 56.5
+  }
  }
 }
