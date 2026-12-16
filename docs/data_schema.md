@@ -22,13 +22,14 @@
 | `regions` | `[{code, name, units}]` 구별 목록 단위 수 |
 | `seoul`, `gu[code]` | 비교 지표. `n`·`ppm`: 최근 12개월 거래 수·㎡당 중위가(모든 면적). `n5`·`ppm5`, `n10`·`ppm10`: 5·10년 전 창의 같은 값(참고용).<br>`c1`·`c2`·`c3`(1·2·3년 누적 변화), `c5`·`c10`(연평균 상승률): **같은 단지끼리** 비교한 상승 배수의 중위값으로 계산 (`docs/metrics.md` 4-1)<br>`ix`: `[[k, g_k, 단위 수], ...]` 같은 단지 기준 상승 배수(k년 전 창 → 최근 창). 단위 수가 `history.min_index_units` 미만이면 `g_k`는 null |
 | `history` | 과거 비교 기준 (`config/metrics.yaml` → `history`) |
-| `score` | 내 기준 점수 기본값 (`config/score.yaml` 그대로): 기준별 `key`, `name`, 기본 방향 `dir`(high/low), 기본 가중치 `weight`(0~3), 기간 `periods`·`period`, 근거 `basis`(backtest/convention), 검증 기준 key `signal`, 방향 이름 `labels` |
+| `score` | 내 기준 점수 기본값 (`config/score.yaml` 그대로, 자료가 없는 기준은 뺌): 기준별 `key`, `name`, 묶음 `group`(v0.15~), 기본 방향 `dir`(high/low), 기본 가중치 `weight`(0~3), 기간 `periods`·`period`, 근거 `basis`(backtest/convention), 검증 기준 key `signal`, 방향 이름 `labels`, 과거 검증 구간 `buckets`(v0.15~, `{edges}` 경계 또는 `{q5: true}` 구 안 5분위).<br>v0.15~: `groups` 묶음 `[{key, name, desc}]`(`price` 가격 판단, 나머지 `traffic`·`school`·`complex`는 내 조건), `balance` 가격 판단 비중 `{default, options}`, `presets` 내 조건 빠른 설정 `[{key, name, weights}]`(내 조건 기준의 가중치만 바꿈), `evidence` 과거 검증 반영 점수 기준 `{scale}`(이 값(이듬해 %p 차이)이면 0점 또는 100점), `qcuts` 구 안 5분위 경계 `{신호: {구코드: [20%, 40%, 60%, 80%]}}`(백테스트처럼 최근 12개월 3건 이상 단위로 계산) |
 | `sources` | 데이터 출처 |
 | `now_price` | 지금 기준 가격 계산 기준 (v0.8~, `config/metrics.yaml` → `now_price`): `last_trades`, `max_gap_months`, `index_months`, `min_month_n`, `target_min_n`, `stale_days`, `target` 기준 달("YYYY-MM"), `ch12` 기준 달까지 12개월 같은 단지 기준 가격 변화 `{seoul, gu: {구코드: 값}}` |
 | `kapt` | 공동주택 단지 정보(있을 때만): `fetched` 수집일 `[처음, 마지막]`, `complexes` 실거래 단지 수, `matched` 단지 정보와 이은 단지 수, `methods` 이은 방법별 수(`road`·`jibun`·`bonbun`·`name`), `with_households` 세대수가 있는 단지 수, `area_conflicts` 전용면적별 세대수가 실거래 면적과 크게 어긋나 `cx.ab`를 비운 단지 수, `recent_complexes`·`recent_with_households` 최근 12개월 거래가 있는 단지 수와 그중 세대수가 있는 수, `recent_trade_share` 최근 12개월 거래 중 세대수가 있는 단지의 비율 |
 | `location` | 단지 위치 지표(있을 때만, v0.9~, `docs/location.md`): `complexes` 앱 목록 단지 수, `with_coords` 그중 좌표가 있는 단지 수, `stations` 비교한 역 수(이름으로 묶음), `coords_source` 좌표 출처, `coords_by_source` 출처별 단지 수(`parcel` 필지 중심, `road_building` 도로명주소 건물 중심, v0.11~), `distance`·`height` 값의 뜻, `within_800m_share` 직선 800m 안 단지 비율, `st_m_median` 역까지 거리 중위값(m), `abs_hd_m_median` 높이 차 크기 중위값(m), `walk_m` 역세권 기준 직선거리(m), `walk_note` 그 설명, `dem_attribution` 표고 자료 출처 표기 |
 | `school` | 학군 지표(있을 때만, v0.10~, `docs/school_zone.md`): `complexes` 값이 있는 단지 수, `elementary` 비교한 공립 초등학교 수, `elementary_source` 학교 위치 출처, `el_m_median` 초등학교까지 거리 중위값(m), `academy_radius_m` 학원 수를 세는 반경(m), `academy_source` 학원 자료 출처. 학원 건물 좌표를 받은 뒤에는 `academies_fetched_at` 학원 목록 수집 시각, `buildings`·`buildings_found` 학원 건물 수와 좌표를 찾은 수, `academies`·`academies_found` 학원·교습소 수와 그중 센 수, `ac_n_median` 반경 안 학원 수 중위값 |
 | `commute` | 업무지구 접근성(있을 때만, v0.10~, `docs/commute.md`): `source` 지하철 시간 출처, `search_dt` 검색 일시, `stations`·`stations_with_times` 역 수와 네 업무지구 시간이 모두 있는 역 수, `complexes` 값이 있는 단지 수, `destinations` 업무지구 `[{key, name, stations, weight}]`, `walk_m_per_min`·`first_wait_min`·`search_m`·`full_min`·`zero_min` 계산 기준(`config/commute.yaml`), `median_min` 업무지구별 시간 중위값(분) |
+| `value` | 조건 대비 가격(있을 때만, v0.15~, `docs/value.md`): `bandwidth_m`·`same_gu_only`·`gu_prior`·`weight_cap`·`comparables` 계산 기준(`config/value.yaml`), `label` 화면 표현 경계 `{low, high, very_low, very_high}`, `accuracy` 자기 단지를 빼고 맞힌 오차 `{median, by_n: [[거래 수 구간, 오차 중위, 단위 수], ...], units}`, `shares` 표현별 단위 비율, `effects` 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 `[[설명, 배수 − 1], ...]`, `units`·`dongs` 회귀에 쓴 단위·법정동 수 |
 
 ## list/{구코드}.json — 목록
 
@@ -59,10 +60,12 @@
 | `el` | 가장 가까운 공립 초등학교까지 직선거리(m) (v0.10~, 좌표가 없는 단지는 없음) |
 | `ac` | 직선 `school.academy_radius_m` 안 학원·교습소 수 (학원 건물 좌표를 받은 뒤, 없으면 null) |
 | `cm` | 업무지구 접근성 원값 0~3.5 (경로 시간표를 받은 뒤, 없으면 없음) |
+| `vr` | 조건 대비 가격 = 지금 기준 ㎡당 가격 ÷ 예상 ㎡당 가격 − 1 (v0.15~, `docs/value.md`). −0.18 = 같은 구 주변 단지 시세를 이 단지 조건으로 고친 값보다 18% 낮음 |
+| `ve` | 예상 가격(만원) = 예상 ㎡당 가격 × `na` |
 
 ## detail/{구코드}.json — 상세
 
-`{code, name, as_of, units: {"{id}|{g}": {...}}, cx: {"{id}": {...}}, lc: {"{id}": {...}}}`
+`{code, name, as_of, units: {"{id}|{g}": {...}}, cx: {"{id}": {...}}, lc: {"{id}": {...}}, nm: {"{id}": 단지명}}` (`nm`은 v0.15~, `vc`에 나오는 비교 단지 이름)
 
 | 키 | 뜻 |
 |---|---|
@@ -76,6 +79,8 @@
 | `y` | 연도별 `[연도, 중위가, 거래 수]` |
 | `tr` | 최근 거래 `[계약일, 층, 금액, 전용면적, 유형]`. 유형 `중`=중개거래, `직`=직거래, 빈 값=구분 없음(옛 자료) |
 | `nt` | 지금 기준 가격에 쓴 거래 `[계약일, 층, 금액, 전용면적, 보정 배수]` (최근 것부터, v0.8~). 보정 배수 × 금액 = 기준 달 수준 |
+| `vc` | 조건 대비 가격의 비교 단위 `[단지 ID, 면적 그룹, 거리 m, ㎡당 지금 기준 가격(만원), 조건 보정 배수, 몫]` (무게가 큰 순, v0.15~). ㎡당 가격 × 보정 배수 = 이 단지 조건으로 고친 값. 이름은 파일의 `nm` |
+| `vp` | 예상 가격에서 구 평균(이 단지 빼고)이 차지한 몫 (주변 단지가 적을수록 큼) |
 
 `cx` — 단지(id)별 공동주택 단지 정보. 국토교통부 공동주택관리정보시스템(K-apt)에 등록된 단지와 주소로 이은 단지만 있다(`docs/complexes.md`).
 
@@ -121,12 +126,14 @@
 
 ## backtest.json — 점수 기준 과거 검증
 
-`scripts/backtest_signals_v2.py`가 만든다(설명은 `docs/backtest.md`). 앱은 "내 기준" 칸에서 기준마다 검증 결과 한 줄을 보여 준다.
+`scripts/backtest_signals_v6.py`가 만든다(설명은 `docs/backtest.md`, v0.15~ 20년). 앱은 "내 기준" 칸에서 기준마다 검증 결과 한 줄과 구간별 표를 보여 주고, "과거 검증 반영" 점수에 `buckets`의 `used`를 쓴다.
 
-`{as_of, dates: [기준 시점...], signals: {key: {name, desc, h1, h2}}}`
+`{as_of, dates: [기준 시점...], signals: {key: {name, desc, h1, h2}}, buckets: {key: {...}}, regimes: {...}}`
 
 | 키 | 뜻 |
 |---|---|
-| `dates` | 기준 시점(해마다 12월 14일, 2019~2024) |
-| `signals.{key}` | 기준(`c1`·`c2`·`c3`·`c5` 상승률, `dd` 전고점 대비, `rn` 구 대비 수준, `rg` 구 대비 수준 변화, `jr` 전세가율, `jg` 전세가율 변화, `age` 연식, `n` 거래량, `hh` 세대수) |
-| `h1`, `h2` | 기준 시점 다음 1년·2년 변화로 본 결과. `dates` 비교한 시점 수, `rho` 같은 구 안 순위 상관의 평균, `pos` 상관이 양수였던 시점 수, `spread` 구 안 기준값 상위 20% 단위와 하위 20% 단위의 이후 변화 중위값 차이(시점 평균), `spos` 그 차이가 양수였던 시점 수, `verdict` 높을수록 / 낮을수록 / 일정하지 않음 / 판단 보류 |
+| `dates` | 기준 시점(해마다 데이터 기준일과 같은 월·일, 2006~2024. v0.14까지는 2019~2024) |
+| `signals.{key}` | 기준(`c1`·`c2`·`c3`·`c5` 상승률, `dd` 전고점 대비, `rn` 구 대비 수준, `rg` 구 대비 수준 변화, `jr` 전세가율, `jg` 전세가율 변화, `age` 연식, `n` 거래량, `hh` 세대수, `sd` 역까지 거리, `hl` 높이 차, `el` 초등학교 거리, `ac` 학원 수, `cm` 업무지구 접근성, `vr` 조건 대비 가격) |
+| `h1`, `h2` | 기준 시점 다음 1년·2년 변화로 본 결과. `dates` 비교한 시점 수, `rho` 같은 구 안 순위 상관의 평균, `pos` 상관이 양수였던 시점 수, `spread` 구 안 기준값 상위 20% 단위와 하위 20% 단위의 이후 변화 중위값 차이(시점 평균), `spos` 그 차이가 양수였던 시점 수, `verdict` 높을수록 / 낮을수록 / 일정하지 않음 / 판단 보류 (판정 규칙은 `docs/backtest.md`).<br>`camps` 정부 계열별 `{계열: [ρ 평균, 양수 시점, 시점 수]}` (v0.15~) |
+| `buckets.{key}` | 구간별 비교(v0.15~). `kind` edges(경계) / q5(구 안 5분위), `edges` 구간 아래 경계(null = −∞), `labels` 구간 이름(마지막에 "자료 없음"·"지금 목록에 없는 단지"가 붙을 수 있음), `n` 구간별 단위×시점 수.<br>`uni`·`upos`·`udates` 이 기준만으로 나눈 구간의 이듬해 변화 − 같은 구·시점 가운데(시점 평균), 양수였던 시점 수, 시점 수.<br>`joint`·`jpos` 다른 기준을 함께 고려한 값(시점마다 모든 기준 구간을 한 회귀에 넣음)과 양수 시점 수, `used` 시점마다 엇갈린 만큼 0 쪽으로 줄인 값(과거 검증 반영 점수에 씀).<br>`byg` 정부 계열별 `{계열: {uni, upos, joint, jpos, dates}}` |
+| `regimes` | 정부 기간(`config/regimes.yaml`, v0.15~): `camps` 계열 이름 `{민주, 보수}`, `presidents` `[{name, party, camp, start, end}]`, `by_date` 기준 시점마다 `[대통령, 계열]`(비교 기간(기준 시점 뒤 6~18개월)에 가장 오래 재임한 대통령) |

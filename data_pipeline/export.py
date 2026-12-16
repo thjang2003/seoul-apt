@@ -11,15 +11,18 @@
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .commute import load_commute
 from .location import REF_DIR, load_location
 from .school_zone import load_school_zone
 from .settings import APP_DATA_DIR, load_config, now_kst, seoul_regions
+from .value import UNIT, accuracy, build_input, condition_value, effects, label_shares, static_table, value_config
 
 SOURCES = [
     {"name": "국토교통부_아파트 매매 실거래가 상세 자료", "provider": "공공데이터포털(data.go.kr)", "id": "15126468"},
@@ -165,6 +168,14 @@ def export_all(
     cm_rows = {} if cm_df is None else {r["id"]: r for r in cm_df.to_dict("records")}
     cm_keys = [d["key"] for d in load_config("subway")["destinations"]] if cm_rows else []
 
+    # 조건 대비 가격 (data_pipeline/value.py, v0.15~): 주변 같은 구 단지 시세를 이 단지 조건으로 고친 예상 가격과 비교
+    vcfg = value_config()
+    ux = units.set_index(UNIT)
+    vin = build_input(ux[["now_ppm"]].dropna(), ux["n_recent"], units.drop_duplicates("apt_id").set_index("apt_id"),
+                      static_table(complexes))
+    vout, vcomps, vfit = condition_value(vin, int(pd.Timestamp(res["as_of"]).year), vcfg, top=int(vcfg["comparables"]))
+    vrows = vout.to_dict("index")
+
     for sub in ("list", "detail"):
         shutil.rmtree(out_dir / sub, ignore_errors=True)
 
@@ -213,6 +224,8 @@ def export_all(
         part = units[units["sgg_cd"] == code].sort_values(["name", "area_group"])
         unit_counts[code] = len(part)
         list_rows, details, cx, lc = [], {}, {}, {}
+        # 비교 단위 이름표 (조건 대비 가격의 주변 단지는 같은 구 안이라 이 구 단지 이름만 있으면 된다)
+        names = {str(k): v for k, v in part.drop_duplicates("apt_id").set_index("apt_id")["name"].items()}
         for r in part.to_dict("records"):
             c = cx_rows.get(r["apt_id"])
             if c is not None and r["apt_id"] not in cx:
@@ -225,6 +238,7 @@ def export_all(
                 if r["apt_id"] in cm_rows:
                     lc[r["apt_id"]].update(_commute_detail(cm_rows[r["apt_id"]], cm_keys))
             key = (r["apt_id"], r["area_group"])
+            vv = vrows.get((r["apt_id"], str(r["area_group"])))
             list_rows.append({
                 "id": r["apt_id"], "g": r["area_group"], "nm": r["name"], "dong": r["dong"], "b": _i(r["built"]),
                 "n": _i(r["n_recent"]), "med": _i(r["med_recent"]), "ppm": _f(r["ppm_recent"]),
@@ -238,6 +252,9 @@ def export_all(
                 "nw": _i(r.get("now")), "nwn": _i(r.get("now_n")), "na": _f(r.get("ref_area"), 2),
                 "st": bool(r.get("stale")) if pd.notna(r.get("stale")) else False,
                 "hh": _i(c.get("hh")) if c is not None else None,
+                # 조건 대비 가격(지금 기준 ÷ 예상 − 1)과 예상 가격(만원, 기준 면적) (v0.15~)
+                "vr": _f(math.expm1(vv["vr"]), 3) if vv else None,
+                "ve": _i(vv["exp_ppm"] * r["ref_area"]) if vv and pd.notna(r.get("ref_area")) else None,
                 # 가까운 역 이름·직선거리(m)·역과 높이 차(m, 단지 − 역) (v0.9~)
                 **_loc_list(loc_rows.get(r["apt_id"]), sz_rows.get(r["apt_id"]) if sz_rows else None,
                             cm_rows.get(r["apt_id"]) if cm_rows else None),
@@ -250,10 +267,15 @@ def export_all(
                 "jn": _i(r.get("jn")), "jt": jt.get(key, []), "jy": jy.get(key, []),
                 "q": q.get(key, []), "y": y.get(key, []), "tr": trades.get(key, []),
                 "nt": nt.get(key, []),
+                # 조건 대비 가격의 비교 단위 [단지, 면적 그룹, 거리 m, ㎡당 지금 기준, 조건 보정 배수, 몫]과 구 평균 몫
+                "vc": [[a, g, dm, _f(pp, 1), _f(fa, 3), _f(sh, 3)]
+                       for a, g, dm, pp, fa, sh in vcomps.get((r["apt_id"], str(r["area_group"])), [])],
+                "vp": _f(vv["prior"], 3) if vv else None,
             }
         base = {"code": code, "name": region["name"], "as_of": _date(res["as_of"])}
         sizes[f"list/{code}.json"] = _dump(out_dir / "list" / f"{code}.json", {**base, "units": list_rows})
-        sizes[f"detail/{code}.json"] = _dump(out_dir / "detail" / f"{code}.json", {**base, "units": details, "cx": cx, "lc": lc})
+        sizes[f"detail/{code}.json"] = _dump(out_dir / "detail" / f"{code}.json",
+                                             {**base, "units": details, "cx": cx, "lc": lc, "nm": names})
 
     gu = res["gu"]
     meta = {
@@ -276,7 +298,9 @@ def export_all(
         "loan": load_config("loan"),  # 대출 한도 추정 기준값 (config/loan.yaml, 내 조건으로 찾기 → 연소득으로 계산)
         "area_groups": load_config("area_groups")["groups"],
         "area_pyeong": load_config("area_groups").get("pyeong"),  # 평형(공급면적) 어림 기준 (전용률 가정)
-        "score": _score_config(load_config("score"), sz_rows, cm_rows),  # 내 기준 점수 기본값 (config/score.yaml)
+        # 내 기준 점수 기본값 (config/score.yaml)과 과거 검증 반영 점수에 쓰는 구 안 5분위 경계
+        "score": {**_score_config(load_config("score"), sz_rows, cm_rows, vrows),
+                  "qcuts": _qcuts(units, int(cfg["sample"]["min_cagr_n"]))},
         "regions": [{**r, "units": unit_counts.get(r["code"], 0)} for r in regions],
         "seoul": _area_block(res["seoul"], res["seoul_ix"], res["short_years"]),
         "gu": {
@@ -303,16 +327,51 @@ def export_all(
         meta["school"] = ref_meta.get("school", {})
     if cm_rows:
         meta["commute"] = ref_meta.get("commute", {})
+    if vrows:
+        vr = vout["vr"]
+        meta["value"] = {
+            **{k: vcfg[k] for k in ("bandwidth_m", "same_gu_only", "gu_prior", "weight_cap", "comparables")},
+            "label": vcfg["label"],
+            "accuracy": accuracy(vr, ux["n_recent"]),
+            "shares": label_shares(vr, vcfg["label"]),
+            "effects": effects(vfit, vcfg, int(pd.Timestamp(res["as_of"]).year)),
+            "units": vfit["units"], "dongs": vfit["dongs"],
+        }
     sizes["meta.json"] = _dump(out_dir / "meta.json", meta)
     return sizes
 
 
 # 기준이 쓰는 자료: 자료 표가 없거나 값이 하나도 없으면 그 기준은 meta.score에서 뺀다(앱에 보이지 않음)
-CRIT_NEEDS = {"el": ("school", "el_m"), "ac": ("school", "ac_n"), "cm": ("commute", "raw")}
+CRIT_NEEDS = {"el": ("school", "el_m"), "ac": ("school", "ac_n"), "cm": ("commute", "raw"), "vr": ("value", "vr")}
+
+# 과거 검증 반영 점수에서 구 안 5분위로 나누는 기준: 백테스트 신호 이름 → 목록 값 계산
+Q5_SIGNALS = {
+    "c1": lambda d: d["ch1"], "c2": lambda d: d["ch2"], "c3": lambda d: d["ch3"],
+    "rg": lambda d: d["rel_now"] / d["rel_avg5"] - 1, "jg": lambda d: d["jr"] - d["jr_avg5"],
+    "dd": lambda d: d["dd"], "jr": lambda d: d["jr"],
+}
 
 
-def _score_config(cfg: dict, sz_rows: dict, cm_rows: dict) -> dict:
-    tables = {"school": sz_rows, "commute": cm_rows}
+def _qcuts(units: pd.DataFrame, min_n: int) -> dict:
+    """구마다 20·40·60·80% 경계 (백테스트처럼 최근 12개월 거래 min_n건 이상인 단위로). {신호: {구: [4개]}}"""
+    d = units[units["n_recent"] >= min_n]
+    out: dict = {}
+    for sig, fn in Q5_SIGNALS.items():
+        try:
+            v = pd.to_numeric(fn(d), errors="coerce")
+        except KeyError:
+            continue
+        cuts = {}
+        for code, s in v.groupby(d["sgg_cd"].astype(str)):
+            s = s[np.isfinite(s)]
+            if len(s) >= 5:
+                cuts[code] = [_f(x, 4) for x in s.quantile([0.2, 0.4, 0.6, 0.8]).to_list()]
+        out[sig] = cuts
+    return out
+
+
+def _score_config(cfg: dict, sz_rows: dict, cm_rows: dict, v_rows: dict | None = None) -> dict:
+    tables = {"school": sz_rows, "commute": cm_rows, "value": v_rows or {}}
     keep = []
     for c in cfg["criteria"]:
         need = CRIT_NEEDS.get(c["key"])

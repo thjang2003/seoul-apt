@@ -116,11 +116,21 @@ describe('점수 정렬', () => {
   const ms = matchRange([unit({ id: 'a', n: 1 }), unit({ id: 'b', n: 9 }), unit({ id: 'c', n: 5 })], null, null);
   it('점수 높은 순, 점수 없으면 뒤로', () => {
     const sc = withScores(ms, [
-      { score: 40, parts: [] },
-      { score: null, parts: [] },
-      { score: 80, parts: [] },
+      { score: 40, price: 40, cond: null, parts: [] },
+      { score: null, price: null, cond: null, parts: [] },
+      { score: 80, price: null, cond: 80, parts: [] },
     ]);
     expect(sortMatches(sc, 'score').map((m) => m.u.id)).toEqual(['c', 'a', 'b']);
+    expect(sc[0].price).toBe(40);
+    expect(sc[2].cond).toBe(80);
+  });
+  it('조건 대비 가격 낮은 순, 값 없으면 뒤로 (v0.15)', () => {
+    const vs = matchRange(
+      [unit({ id: 'a', vr: 0.05 }), unit({ id: 'b', vr: null }), unit({ id: 'c', vr: -0.12 })],
+      null,
+      null,
+    );
+    expect(sortMatches(vs, 'vr').map((m) => m.u.id)).toEqual(['c', 'a', 'b']);
   });
 });
 

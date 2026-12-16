@@ -71,3 +71,26 @@ def test_run_end_to_end_detects_reversal():
     r = res[(res["signal"] == "c1") & (res["h"] == 1)].iloc[0]
     assert r["n"] == 40 and r["rho"] < -0.5                           # 기준 시점(창 2)까지 많이 오른 단위가 이후 덜 오름
     assert np.isclose(panel["f1"].median(), 0.15, atol=0.02)
+
+
+def test_verdict_share_and_camps():
+    """시점의 4분의 3 이상이 같은 방향이고, 정부 계열마다 과반도 같은 방향일 때만 방향을 정한다 (v0.15~)."""
+    ts = pd.date_range("2006-12-14", periods=8, freq="12MS") + pd.Timedelta(days=13)
+    rows = []
+    # 8개 시점 중 6개 +, 2개 − (+6/8 = 75%)
+    for i, t in enumerate(ts):
+        rows.append({"signal": "s", "h": 1, "t": t, "n": 100, "rho": 0.1 if i < 6 else -0.05, "spread": 0.01})
+    res = pd.DataFrame(rows)
+    assert summarize(res).iloc[0]["verdict"] == "높을수록"
+    # 앞 4개 시점 = 보수, 뒤 4개 = 민주: 민주 쪽은 +2/4로 과반이 아니라 일정하지 않음
+    camp = {pd.Timestamp(t): ("보수" if i < 4 else "민주") for i, t in enumerate(ts)}
+    s = summarize(res, camp).iloc[0]
+    assert s["verdict"] == "일정하지 않음"
+    assert s["dates_민주"] == 4 and s["rho_pos_민주"] == 2 and s["rho_pos_보수"] == 4
+    # 민주 쪽도 +3/4면 높을수록
+    camp2 = {pd.Timestamp(t): ("보수" if i < 3 else "민주") for i, t in enumerate(ts)}
+    assert summarize(res, camp2).iloc[0]["verdict"] == "높을수록"
+    # 5/8(62.5%)은 4분의 3에 못 미친다
+    res2 = res.copy()
+    res2.loc[5, "rho"] = -0.05
+    assert summarize(res2).iloc[0]["verdict"] == "일정하지 않음"

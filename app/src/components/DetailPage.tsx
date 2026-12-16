@@ -1,13 +1,15 @@
-// 단지 상세: 핵심 수치(지금 기준 가격과 계산 보기), 가격 추이, 내 기준 점수, 이 가격에 사면, 상승률 비교, 기간별 중위가,
+// 단지 상세: 핵심 수치(지금 기준 가격과 계산 보기, 조건 대비 가격), 가격 추이, 조건 대비 가격(예상 가격·비교 단지),
+// 내 기준 점수(묶음별), 이 가격에 사면, 상승률 비교, 기간별 중위가,
 // 단지 정보(세대수 등), 구 안 상대 위치·비교 단지, 전세가율(과거 포함), 최근 거래.
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { loadDetail } from '../lib/data';
 import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, unitFlags, unitPyeong, won, ymLabel } from '../lib/format';
 import { priceOf, type Match } from '../lib/recommend';
-import { critName, critText, type CritSettings } from '../lib/score';
+import { balanceOf, critName, critText, evidenceSetting, groupOf, PRICE_GROUP, signalOf, type CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
-import type { ComplexInfo, DetailUnit, LocationInfo, Meta, Unit } from '../lib/types';
+import type { Backtest, ComplexInfo, DetailUnit, LocationInfo, Meta, Unit } from '../lib/types';
+import { BAND_NAMES, valueBand, vrPct } from '../lib/value';
 import { CagrBars } from './CagrBars';
 import { ComplexSection } from './ComplexSection';
 import { LocationSection } from './LocationSection';
@@ -16,6 +18,7 @@ import { NowCalc } from './NowCalc';
 import { PriceChart, periodLabel, type Pt } from './PriceChart';
 import { RelSection } from './RelSection';
 import { Seg } from './Seg';
+import { ValueSection } from './ValueSection';
 
 interface Props {
   meta: Meta;
@@ -31,6 +34,7 @@ interface Props {
   rank: number;
   total: number;
   set: CritSettings;
+  bt: Backtest | null;
 }
 
 function Fig({ label, value, sub, wide, flag }: { label: string; value: string; sub?: string; wide?: boolean; flag?: string }) {
@@ -53,8 +57,9 @@ function firstFullYear(meta: Meta) {
 /** 기간별 표에 보여 줄 창: 최근, 1·2·3·5·10년 전 */
 const PERIOD_KS = [0, 1, 2, 3, 5, 10];
 
-export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, total, set }: Props) {
+export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, total, set, bt }: Props) {
   const [det, setDet] = useState<DetailUnit | null | undefined>(undefined);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [cx, setCx] = useState<ComplexInfo | null>(null);
   const [lc, setLc] = useState<LocationInfo | null>(null);
   const [got, setGot] = useState(0);
@@ -74,6 +79,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
       (f) => {
         if (!live) return;
         setDet(f.units[`${id}|${g}`] ?? null);
+        setNames(f.nm ?? {});
         setCx(f.cx?.[id] ?? null);
         setLc(f.lc?.[id] ?? null);
       },
@@ -141,6 +147,14 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
   const w0 = wmap.get(0);
   const winOf = (k: number) => meta.hwin.find((r) => r[0] === k);
   const crits = new Map(meta.score.criteria.map((c) => [c.key, c]));
+  const groupLabel = (k: string) => meta.area_groups.find((a) => a.key === k)?.label ?? `${k}형`;
+  const vband = unit && meta.value ? valueBand(unit.vr, meta.value.label) : null;
+  const ev = inp.smode === 'evidence';
+  const bal = balanceOf(meta.score, inp.bal);
+  // 점수 표: 가격 판단 묶음 → 내 조건 묶음 순으로
+  const priceParts = match ? match.parts.filter((pt) => crits.get(pt.key) && groupOf(crits.get(pt.key)!) === PRICE_GROUP) : [];
+  const condParts = match ? match.parts.filter((pt) => crits.get(pt.key) && groupOf(crits.get(pt.key)!) !== PRICE_GROUP) : [];
+  const groupName = (k: string) => meta.score.groups?.find((x) => x.key === k)?.name ?? '';
 
   return (
     <main>
@@ -180,6 +194,18 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                   value={won(unit.med)}
                   sub={`거래 ${unit.n}건 · ㎡당 ${num(unit.ppm)}만원 · 마지막 거래 ${dot(unit.ld)} ${eok(unit.lp)}`}
                   flag={unit.lo ? '표본 적음' : undefined}
+                />
+              )}
+              {meta.value && (
+                <Fig
+                  label="조건 대비 가격"
+                  value={unit.vr != null ? vrPct(unit.vr) : '—'}
+                  sub={
+                    unit.vr != null && vband && unit.ve != null
+                      ? `${BAND_NAMES[vband]} · 같은 조건 예상 ${eok(unit.ve)}`
+                      : '예상 가격 계산 안 함'
+                  }
+                  flag={vband === 'vlow' ? '이유 확인' : undefined}
                 />
               )}
               <Fig label="3년 변화" value={pct(unit.c3)} sub={`㎡당 중위가 · ${guName} ${pct(gs?.c3)}`} />
@@ -269,12 +295,20 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
         <section className="band">
           <div className="wrap cols">
             <div className="block">
-              <h2>내 기준 점수</h2>
+              <ValueSection meta={meta} unit={unit} det={det} names={names} groupLabel={groupLabel} bt={bt} />
+
+              <h2 className={meta.value ? 'gap' : undefined}>내 기준 점수</h2>
               {match && match.score != null ? (
                 <>
                   <p className="score-line">
                     <b>{Math.round(match.score)}점</b> · 지금 후보 {total.toLocaleString('ko-KR')}개 중 {rank}위
                   </p>
+                  {match.price != null && match.cond != null && (
+                    <p className="note">
+                      가격 판단 {Math.round(match.price)}점 × {Math.round(bal * 100)}% + 내 조건 {Math.round(match.cond)}점 ×{' '}
+                      {Math.round((1 - bal) * 100)}%
+                    </p>
+                  )}
                   <table className="score-tbl">
                     <thead>
                       <tr>
@@ -284,27 +318,55 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                         <th>가중치</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {match.parts.map((pt) => {
-                        const c = crits.get(pt.key);
-                        if (!c) return null;
-                        return (
-                          <tr key={pt.key}>
-                            <td>
-                              {critName(c, set[pt.key])}
-                              <small>{c.labels[set[pt.key].dir]} 높은 점수</small>
-                            </td>
-                            <td>{critText(c, pt.v)}</td>
-                            <td>{Math.round(pt.s)}</td>
-                            <td>{meta.score.weight_labels[pt.w]}</td>
+                    {[
+                      { key: 'p', title: groupName(PRICE_GROUP) || '가격 판단', sub: match.price, parts: priceParts },
+                      { key: 'c', title: '내 조건 (교통·학군·단지)', sub: match.cond, parts: condParts },
+                    ]
+                      .filter((gp) => gp.parts.length > 0)
+                      .map((gp) => (
+                        <tbody key={gp.key}>
+                          <tr className="grp">
+                            <th colSpan={2}>{gp.title}</th>
+                            <th>{gp.sub != null ? Math.round(gp.sub) : '—'}</th>
+                            <th />
                           </tr>
-                        );
-                      })}
-                    </tbody>
+                          {gp.parts.map((pt) => {
+                            const c = crits.get(pt.key)!;
+                            const blab =
+                              ev && pt.b != null ? bt?.buckets?.[signalOf(c, evidenceSetting(c, set[pt.key]))]?.labels[pt.b] : null;
+                            return (
+                              <tr key={pt.key}>
+                                <td>
+                                  {critName(c, set[pt.key])}
+                                  <small>
+                                    {ev
+                                      ? blab
+                                        ? `구간 ${blab}`
+                                        : '구간 결과 없음'
+                                      : pt.hold
+                                        ? '판단 보류: 너무 벗어나 가운데 점수'
+                                        : `${c.labels[set[pt.key].dir]} 높은 점수`}
+                                  </small>
+                                </td>
+                                <td>{critText(c, pt.v)}</td>
+                                <td>{Math.round(pt.s)}</td>
+                                <td>{meta.score.weight_labels[pt.w]}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      ))}
                   </table>
                   <p className="note">
-                    점수는 지금 목록의 후보 안에서 기준마다 매긴 순위(0~100, 값이 없으면 {meta.score.missing_percentile})를
-                    가중치로 평균한 값입니다. 가중치와 방향은 목록 화면의 "내 기준"에서 바꿉니다. 미래 가격을 예측하지 않습니다.
+                    {ev
+                      ? '기준 점수는 그 값이 든 구간이 과거 이듬해 같은 구 가운데보다 얼마나 더·덜 올랐는지(다른 기준을 함께 고려하고 시점마다 엇갈린 만큼 줄인 값)로 매겼습니다. 과거 기록이며 앞으로도 그렇다는 보장은 없습니다.'
+                      : `기준 점수는 지금 목록의 후보 안에서 매긴 순위(0~100, 값이 없으면 ${meta.score.missing_percentile})입니다.${
+                          match.parts.some((pt) => pt.hold)
+                            ? ` "판단 보류"는 조건 대비 가격처럼 값이 고른 방향으로 너무 벗어나 자료에 없는 이유일 가능성이 큰 경우로, 순위에서 빼고 ${meta.score.missing_percentile}점을 줬습니다.`
+                            : ''
+                        }`}{' '}
+                    묶음 점수는 기준 점수를 가중치로 평균한 값입니다. 비중·가중치·방향은 목록 화면의 &quot;내 기준&quot;에서 바꿉니다. 미래
+                    가격을 예측하지 않습니다.
                   </p>
                 </>
               ) : (

@@ -1,7 +1,10 @@
-// 내 기준 점수: 지금 목록에 든 후보 안에서 기준별 백분위(0~100)를 가중치로 평균한다.
-// 후보 안의 상대 순위일 뿐 미래 가격을 예측하지 않는다. 기준·기본값은 meta.score (= config/score.yaml).
+// 내 기준 점수 (v0.15~ 묶음 구조): 기준마다 0~100점을 매겨 가중치로 평균하되, 가격 판단 묶음과 내 조건(교통·학군·단지) 묶음을
+// 따로 평균한 뒤 가격 판단 비중으로 섞는다. 기준 점수는 두 방법 중 하나로 매긴다.
+//   - 후보 안 순위(기본): 지금 후보 안에서 기준값의 백분위. 방향(높을수록/낮을수록)은 사용자가 고른다
+//   - 과거 검증 반영: 기준값이 든 구간이 과거 이듬해 같은 구 가운데보다 얼마나 더(덜) 올랐는지(backtest.json buckets의 used)
+// 상대 비교일 뿐 미래 가격을 예측하지 않는다. 기준·기본값은 meta.score (= config/score.yaml).
 import { MINUS } from './format';
-import type { Backtest, Criterion, Dir, ScoreConfig, Unit } from './types';
+import type { Backtest, BucketResult, Criterion, Dir, ScoreConfig, Unit } from './types';
 
 export interface CritSetting {
   /** 가중치 0 안 봄 / 1 조금 / 2 보통 / 3 중요 */
@@ -14,6 +17,50 @@ export type CritSettings = Record<string, CritSetting>;
 export type SavedSettings = Record<string, Partial<CritSetting>>;
 
 export const MAX_W = 3;
+
+/** 점수 매기는 방법: 후보 안 순위 / 과거 검증 반영 */
+export type ScoreMode = 'rank' | 'evidence';
+
+export interface ScoreOpts {
+  /** 가격 판단 비중 0~1 (나머지는 내 조건) */
+  bal: number;
+  mode: ScoreMode;
+  /** 과거 검증 반영에 쓰는 구간별 결과 */
+  bt?: Backtest | null;
+}
+
+export const PRICE_GROUP = 'price';
+
+/** 기준 묶음 (설정에 없으면 가격 판단이 아닌 쪽으로 본다) */
+export const groupOf = (c: Criterion): string => c.group ?? 'other';
+
+/** 저장된 비중이 설정의 선택지 중 하나면 그 값, 아니면 기본값 */
+export function balanceOf(cfg: ScoreConfig, saved?: number | null): number {
+  const b = cfg.balance;
+  if (!b) return 0.5;
+  return saved != null && b.options.some(([v]) => Math.abs(v - saved) < 1e-9) ? saved : b.default;
+}
+
+/** 내 조건 빠른 설정 중 지금 가중치와 똑같은 것 (없으면 null) */
+export function activePreset(cfg: ScoreConfig, set: CritSettings): string | null {
+  for (const p of cfg.presets ?? []) {
+    const keys = Object.keys(p.weights).filter((k) => set[k] != null);
+    if (keys.length && keys.every((k) => set[k].w === p.weights[k])) return p.key;
+  }
+  return null;
+}
+
+/** 빠른 설정을 적용한 저장값: 교통·학군·단지 기준의 가중치만 바꾸고 방향·기간은 그대로 둔다 */
+export function applyPreset(cfg: ScoreConfig, saved: SavedSettings, key: string): SavedSettings {
+  const p = cfg.presets?.find((x) => x.key === key);
+  if (!p) return saved;
+  const out: SavedSettings = { ...saved };
+  for (const [k, w] of Object.entries(p.weights)) {
+    if (!cfg.criteria.some((c) => c.key === k)) continue;
+    out[k] = { ...out[k], w };
+  }
+  return out;
+}
 
 /** 설정 파일의 기본값 위에 사용자가 바꾼 값(쓸 수 있는 것만)을 얹는다 */
 export function settingsFor(cfg: ScoreConfig, saved?: SavedSettings): CritSettings {
@@ -44,6 +91,8 @@ const fin = (v: number | null | undefined): number | null => (v != null && Numbe
  *  역까지 거리는 직선 m, 언덕은 역과 높이 차의 크기(m) */
 export function critValue(u: Unit, c: Criterion, s: CritSetting, year: number): number | null {
   switch (c.key) {
+    case 'vr':
+      return fin(u.vr);
     case 'age':
       return u.b != null ? year - u.b : null;
     case 'n':
@@ -106,28 +155,113 @@ export interface Part {
   /** 기준 점수 0~100 (값이 없으면 missing_percentile) */
   s: number;
   w: number;
+  /** 과거 검증 반영: 기준값이 든 구간 번호 (구간 결과가 없으면 null) */
+  b?: number | null;
+  /** 후보 안 순위에서 판단 보류로 가운데 점수를 준 값 (Criterion.hold) */
+  hold?: boolean;
 }
 
 export interface Scored {
-  /** 가중평균 점수 0~100. 고른 기준이 없으면 null */
+  /** 점수 0~100 = 비중 × 가격 판단 + (1 − 비중) × 내 조건. 고른 기준이 없으면 null */
   score: number | null;
+  /** 가격 판단 묶음·내 조건 묶음 점수 (그 묶음에 고른 기준이 없으면 null) */
+  price: number | null;
+  cond: number | null;
   parts: Part[];
 }
 
-export function scoreUnits(units: Unit[], cfg: ScoreConfig, set: CritSettings, year: number): Scored[] {
+/** 과거 검증 반영 점수에서 쓰는 백테스트 신호 이름. 기간을 고르는 상승률은 고른 기간, 과거 평균 기준은 검증한 기간(기본 기간) */
+export function signalOf(c: Criterion, s: CritSetting): string {
+  return c.signal.replace('{p}', String(s.p ?? c.period ?? ''));
+}
+
+/** 과거 검증 반영에서 기준값을 구할 때의 설정: 과거 평균 기간은 검증한 기본 기간으로 고정 */
+export function evidenceSetting(c: Criterion, s: CritSetting): CritSetting {
+  return c.periods && !c.signal.includes('{p}') ? { ...s, p: c.period ?? c.periods[0] } : s;
+}
+
+const MISSING_LABEL = '자료 없음';
+
+/** 기준값 → 구간 번호. 값이 없으면 '자료 없음' 구간(없으면 null). 구 안 5분위는 구별 20·40·60·80% 경계(cuts)로 */
+export function bucketOf(v: number | null, br: BucketResult, cuts?: (number | null)[] | null): number | null {
+  const miss = br.labels.indexOf(MISSING_LABEL);
+  if (v == null || !Number.isFinite(v)) return miss >= 0 ? miss : null;
+  if (br.kind === 'q5') {
+    if (!cuts || cuts.length !== 4 || cuts.some((x) => x == null)) return null;
+    return (cuts as number[]).filter((x) => v > x).length;
+  }
+  const edges = br.edges ?? [];
+  let k = 0;
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (e == null || v >= e) k = i;
+  }
+  return k;
+}
+
+/** 구간 값(이듬해 같은 구 가운데 대비) → 0~100점: 50 + 50 × 값 ÷ scale */
+export function evidencePoints(used: number | null | undefined, scale: number): number {
+  if (used == null || !Number.isFinite(used) || !(scale > 0)) return 50;
+  return 50 + 50 * Math.max(-1, Math.min(1, used / scale));
+}
+
+/** 기준 하나의 과거 검증 반영 점수와 구간 번호 */
+export function evidencePart(
+  u: Unit,
+  c: Criterion,
+  s: CritSetting,
+  year: number,
+  cfg: ScoreConfig,
+  bt: Backtest | null | undefined,
+): { v: number | null; s: number; b: number | null } {
+  const es = evidenceSetting(c, s);
+  const v = critValue(u, c, es, year);
+  const br = bt?.buckets?.[signalOf(c, es)];
+  if (!br) return { v, s: 50, b: null };
+  const b = bucketOf(v, br, br.kind === 'q5' ? cfg.qcuts?.[signalOf(c, es)]?.[u.gu] : null);
+  return { v, s: b == null ? 50 : evidencePoints(br.used[b], cfg.evidence?.scale ?? 0.03), b };
+}
+
+/** 판단 보류: 고른 방향 쪽으로 hold 경계를 넘은 값 (낮을수록이면 low 미만, 높을수록이면 high 이상) */
+export function isHeld(c: Criterion, dir: Dir, v: number | null): boolean {
+  if (!c.hold || v == null || !Number.isFinite(v)) return false;
+  if (dir === 'low') return c.hold.low != null && v < c.hold.low;
+  return c.hold.high != null && v >= c.hold.high;
+}
+
+const wavg = (ps: Part[]): number | null => {
+  const ws = ps.reduce((a, x) => a + x.w, 0);
+  return ws > 0 ? ps.reduce((a, x) => a + x.s * x.w, 0) / ws : null;
+};
+
+export function scoreUnits(units: Unit[], cfg: ScoreConfig, set: CritSettings, year: number, opts?: ScoreOpts): Scored[] {
+  const mode = opts?.mode ?? 'rank';
+  const bal = opts?.bal ?? balanceOf(cfg);
   const active = cfg.criteria.filter((c) => (set[c.key]?.w ?? 0) > 0);
   const cols = active.map((c) => {
     const s = set[c.key];
+    if (mode === 'evidence') {
+      const ev = units.map((u) => evidencePart(u, c, s, year, cfg, opts?.bt));
+      return { c, s, ev, v: ev.map((x) => x.v), held: null, p: [] as (number | null)[] };
+    }
     const v = units.map((u) => critValue(u, c, s, year));
-    return { c, s, v, p: percentiles(v) };
+    // 판단 보류 값은 순위에서 빼고(자료 없음처럼) 가운데 점수를 준다
+    const held = v.map((x) => isHeld(c, s.dir, x));
+    return { c, s, ev: null, v, held, p: percentiles(v.map((x, j) => (held[j] ? null : x))) };
   });
-  const wsum = cols.reduce((a, x) => a + x.s.w, 0);
   return units.map((_, i) => {
-    const parts = cols.map(({ c, s, v, p }) => {
+    const parts: Part[] = cols.map(({ c, s, ev, v, p, held }) => {
+      if (ev) return { key: c.key, v: ev[i].v, s: ev[i].s, w: s.w, b: ev[i].b };
       const pc = p[i];
-      return { key: c.key, v: v[i], s: pc == null ? cfg.missing_percentile : s.dir === 'low' ? 100 - pc : pc, w: s.w };
+      const part: Part = { key: c.key, v: v[i], s: pc == null ? cfg.missing_percentile : s.dir === 'low' ? 100 - pc : pc, w: s.w };
+      if (held?.[i]) part.hold = true;
+      return part;
     });
-    return { score: wsum > 0 ? parts.reduce((a, x) => a + x.s * x.w, 0) / wsum : null, parts };
+    const isPrice = cols.map(({ c }) => groupOf(c) === PRICE_GROUP);
+    const price = wavg(parts.filter((_, j) => isPrice[j]));
+    const cond = wavg(parts.filter((_, j) => !isPrice[j]));
+    const score = price != null && cond != null ? bal * price + (1 - bal) * cond : (price ?? cond);
+    return { score, price, cond, parts };
   });
 }
 
@@ -144,6 +278,8 @@ const sign = (v: number) => (v < 0 ? MINUS : '+');
 export function critText(c: Criterion, v: number | null): string {
   if (v == null || !Number.isFinite(v)) return '자료 없음';
   switch (c.key) {
+    case 'vr':
+      return `예상 대비 ${Math.round(v * 100) === 0 ? '' : sign(v)}${Math.abs(Math.round(v * 100))}%`;
     case 'age':
       return `${v}년 지남`;
     case 'n':
@@ -169,21 +305,26 @@ export function critText(c: Criterion, v: number | null): string {
   }
 }
 
-/** 과거 자료 검증 한 줄 (docs/backtest.md 요약). 검증하지 않은 기준이면 null */
+/** 과거 자료 검증 한 줄 (docs/backtest.md 요약). 검증하지 않은 기준이면 null.
+ *  판정(v0.15~): 시점의 75% 이상이 같은 방향이고 순위 상관 평균이 ±0.05 이상이며, 두 정부 계열 각각에서도 같은 방향이 더 많을 때 */
 export function backtestNote(c: Criterion, s: CritSetting, bt: Backtest | null | undefined): string | null {
   if (!bt) return null;
   const key = c.signal.replace('{p}', String(s.p ?? ''));
   const st = bt.signals[key]?.h1;
   if (!st) return null;
-  // 과거 평균의 기간(5·10년)은 5년 기준으로만 검증했다 (10년 평균은 기준 시점 앞 자료가 모자람)
+  // 과거 평균의 기간(5·10년)은 직전 5년 평균으로만 검증했다
   const untested = !c.signal.includes('{p}') && c.periods != null && s.p != null && s.p !== (c.period ?? c.periods[0]);
   const pre = untested ? `직전 ${c.period}년 평균 기준 ` : '';
   const rho = `${st.rho < 0 ? MINUS : '+'}${Math.abs(st.rho).toFixed(2)}`;
+  if (st.verdict === '판단 보류') return `과거 검증: ${pre}비교할 수 있는 시점이 ${st.dates}개뿐이라 판단 보류`;
   if (st.verdict === '높을수록' || st.verdict === '낮을수록') {
     const want: Dir = st.verdict === '높을수록' ? 'high' : 'low';
     const side = st.verdict === '높을수록' ? '높았던' : '낮았던';
+    const cnt = want === 'high' ? st.pos : st.dates - st.pos;
+    const all = cnt === st.dates ? '모두' : `중 ${cnt}번`;
+    const camps = st.camps && Object.keys(st.camps).length > 1 ? '두 정부 계열 모두 같은 방향, ' : '';
     return (
-      `과거 검증: ${pre}${st.dates}개 시점 모두 이 값이 ${side} 단지가 이듬해 같은 구 안에서 더 올랐음 (순위 상관 ${rho})` +
+      `과거 검증: ${pre}${st.dates}개 시점 ${all} 이 값이 ${side} 단지가 이듬해 같은 구 안에서 더 올랐음 (${camps}순위 상관 평균 ${rho})` +
       (s.dir !== want ? ' · 지금 고른 방향과 반대' : '')
     );
   }

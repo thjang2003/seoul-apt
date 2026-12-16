@@ -4,9 +4,10 @@ import { useMemo } from 'react';
 import { area, dot, eok, groupPyeong, num, pct, unitFlags, unitPyeong, ymLabel } from '../lib/format';
 import { priceOf, type Afford, type Match, type SortKey } from '../lib/recommend';
 import { aptHash } from '../lib/route';
-import type { CritSettings } from '../lib/score';
+import { balanceOf, type CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
-import type { Backtest, Meta, Unit } from '../lib/types';
+import type { Backtest, Meta, Unit, ValueMeta } from '../lib/types';
+import { BAND_NAMES, valueBand, vrPct } from '../lib/value';
 import { CriteriaPanel } from './CriteriaPanel';
 import { rangeText } from './Home';
 
@@ -32,6 +33,7 @@ function Row({
   price,
   p,
   asOf,
+  vlab,
 }: {
   m: Match;
   label: string;
@@ -40,9 +42,13 @@ function Row({
   price: boolean;
   p: number;
   asOf: string;
+  vlab?: ValueMeta['label'];
 }) {
   const u = m.u;
   const flags = unitFlags(u, asOf);
+  // 조건 대비 가격 (v0.15~): 예상 가격보다 많이 낮으면 넣지 못한 조건(재건축·동·향·소형 단지·자료 오류 등)을 확인하라고 표시
+  const band = vlab ? valueBand(u.vr, vlab) : null;
+  if (band === 'vlow') flags.push('조건보다 많이 낮음: 이유 확인');
   const chg = p === 1 ? u.c1 : p === 2 ? u.c2 : u.c3;
   const bar = m.score != null ? m.score / 100 : !price && m.fit != null ? m.fit : null;
   return (
@@ -62,12 +68,29 @@ function Row({
         </div>
         <div className="r3">
           <span>
+            {band && u.vr != null && (
+              <>
+                <b className={`vr ${band}`}>
+                  조건 대비 {vrPct(u.vr)} {BAND_NAMES[band]}
+                </b>
+                {' · '}
+              </>
+            )}
             최근 12개월 {u.n}건 · {p}년 {pct(chg, 0)}
             {rent && u.jr != null ? ` · 전세가율 ${pct(u.jr, 0, false)}` : ''}
             {!price && m.fit != null ? ` · 예산의 ${Math.round(m.fit * 100)}%` : ''}
           </span>
-          {flags.length > 0 && <span className="badge">{flags.join(' · ')}</span>}
+          {m.score != null && m.price != null && m.cond != null ? (
+            <span className="subsc">
+              가격 {Math.round(m.price)} · 조건 {Math.round(m.cond)}
+            </span>
+          ) : null}
         </div>
+        {flags.length > 0 && (
+          <div className="r4">
+            <span className="badge">{flags.join(' · ')}</span>
+          </div>
+        )}
         {bar != null && (
           <div className="fitbar" aria-hidden="true">
             <i style={{ width: `${Math.min(100, Math.max(1, bar * 100))}%` }} />
@@ -100,6 +123,7 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
   const sorts: [SortKey, string, boolean][] = [
     ['score', active ? '내 기준 점수 높은 순' : '내 기준 점수 (기준을 고르세요)', active > 0],
     ['fit', price ? '가격 높은 순' : '예산에 가까운 순', true],
+    ['vr', meta.value ? '조건 대비 가격 낮은 순' : '조건 대비 가격 순 (자료 없음)', meta.value != null],
     ['c5', '5년 연평균 상승률 높은 순', true],
     ['c10', '10년 연평균 상승률 높은 순', true],
     ['n', '최근 거래 많은 순', true],
@@ -149,7 +173,17 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
               표본 적음 숨기기
             </label>
           </div>
-          <CriteriaPanel meta={meta} set={set} saved={inp.crit} bt={bt} onChange={(crit) => update({ crit })} nCand={matches.length} />
+          <CriteriaPanel
+            meta={meta}
+            set={set}
+            saved={inp.crit}
+            bt={bt}
+            onChange={(crit) => update({ crit })}
+            bal={balanceOf(meta.score, inp.bal)}
+            smode={inp.smode}
+            onOpts={(o) => update(o)}
+            nCand={matches.length}
+          />
           <p className="note basis">
             {nb ? (
               <>
@@ -168,7 +202,9 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
             {String(meta.rules.low_sample_n)}건 미만입니다.
             {meta.rent_available &&
               ` 전세가율은 같은 전용면적끼리 비교한 최근 12개월 ${meta.rules.jeonse_exclude_renewal === true ? '신규 ' : ''}전세 보증금 중위 ÷ 매매 중위가입니다.`}{' '}
-            "내 기준 점수"는 이 후보들 안의 상대 순위이며 좋고 나쁨이나 앞으로의 가격을 뜻하지 않습니다.
+            {meta.value &&
+              ` "조건 대비"는 지금 기준 가격이 같은 구 주변 단지 시세를 이 단지 조건(연식·세대수·평형·역·언덕·학교·학원·업무지구)으로 고친 예상 가격보다 얼마나 낮은지(−)·높은지(+)이며, ±${Math.round(meta.value.label.high * 100)}% 안은 비슷함으로 봅니다(오차 가운데 ${Math.round(meta.value.accuracy.median * 100)}%).`}{' '}
+            "내 기준 점수"는 상대 비교이며 좋고 나쁨이나 앞으로의 가격을 뜻하지 않습니다.
           </p>
         </div>
       </section>
@@ -188,6 +224,7 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
                     price={price}
                     p={p}
                     asOf={meta.as_of}
+                    vlab={meta.value?.label}
                   />
                 ))}
               </ul>

@@ -1,6 +1,6 @@
 // 입력값을 브라우저에 기억한다. 저장소를 못 쓰는 환경(일부 미리보기 창)에서는 조용히 넘어간다.
 import type { Filters, Mode, SortKey } from './recommend';
-import type { SavedSettings } from './score';
+import type { SavedSettings, ScoreMode } from './score';
 import type { RateType } from './types';
 
 /** 대출 금액: 직접 입력(direct) / 연소득으로 계산(income) */
@@ -34,6 +34,10 @@ export interface Inputs extends Filters {
   sort: SortKey;
   /** 내 기준 점수: 사용자가 바꾼 기준만 (나머지는 meta.score 기본값) */
   crit: SavedSettings;
+  /** 가격 판단 비중 (null이면 meta.score.balance 기본값, v0.15~) */
+  bal: number | null;
+  /** 점수 매기는 방법: 후보 안 순위 / 과거 검증 반영 (v0.15~) */
+  smode: ScoreMode;
 }
 
 /** 처음 열었을 때 보여 주는 예시 입력값 (화면에 "예시"라고 표시한다) */
@@ -57,11 +61,13 @@ export const SAMPLE: Inputs = {
   sort: 'score',
   hideLow: false,
   crit: {},
+  bal: null,
+  smode: 'rank',
 };
 
 const KEY = 'seoul-apt-budget:v2';
 const OLD_KEYS = ['seoul-apt-budget:v1'];
-const SORTS: SortKey[] = ['score', 'fit', 'c5', 'c10', 'n', 'jr', 'hh'];
+const SORTS: SortKey[] = ['score', 'fit', 'vr', 'c5', 'c10', 'n', 'jr', 'hh'];
 const RTYPES: RateType[] = ['variable', 'mixed', 'periodic'];
 
 /** 금리(연 %)는 0~30, 소수 둘째 자리까지 */
@@ -117,6 +123,9 @@ export function sanitize(raw: unknown): Inputs | null {
     sort: SORTS.includes(r.sort as SortKey) ? (r.sort as SortKey) : 'score',
     hideLow: r.hideLow === true,
     crit: crit(r.crit),
+    // 비중은 0~1 사이 값만 받고, 설정의 선택지인지는 meta.score를 받은 뒤 balanceOf에서 본다
+    bal: typeof r.bal === 'number' && Number.isFinite(r.bal) && r.bal > 0 && r.bal < 1 ? r.bal : null,
+    smode: r.smode === 'evidence' ? 'evidence' : 'rank',
   };
 }
 

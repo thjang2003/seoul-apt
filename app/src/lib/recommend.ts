@@ -4,7 +4,7 @@ import { loanLimits, maxAffordableWithLoan, type LoanInput, type LoanLimits } fr
 import type { Part, Scored } from './score';
 import type { Costs, ListUnit, LoanConfig, Unit } from './types';
 
-export type SortKey = 'score' | 'fit' | 'c5' | 'c10' | 'n' | 'jr' | 'hh';
+export type SortKey = 'score' | 'fit' | 'vr' | 'c5' | 'c10' | 'n' | 'jr' | 'hh';
 
 /** 찾기 방식: 가격대로 찾기(price) / 내 조건으로 찾기(budget, 현금 + 대출 → 최대 가격) */
 export type Mode = 'price' | 'budget';
@@ -36,8 +36,11 @@ export interface Match {
   max: number | null;
   /** 지금 기준 가격 ÷ 최대 가격 (1에 가까울수록 최대 가격에 가깝다) */
   fit: number | null;
-  /** 내 기준 점수 0~100 (후보 안의 상대 순위, 고른 기준이 없으면 null) */
+  /** 내 기준 점수 0~100 (상대 비교, 고른 기준이 없으면 null) */
   score: number | null;
+  /** 가격 판단 묶음·내 조건 묶음 점수 (v0.15~) */
+  price?: number | null;
+  cond?: number | null;
   parts: Part[];
 }
 
@@ -105,12 +108,15 @@ export function matchRange(units: Unit[], min: number | null, max: number | null
 }
 
 /** 점수 붙이기 (scoreUnits 결과는 ms와 같은 순서) */
-export const withScores = (ms: Match[], sc: Scored[]): Match[] => ms.map((m, i) => ({ ...m, score: sc[i].score, parts: sc[i].parts }));
+export const withScores = (ms: Match[], sc: Scored[]): Match[] =>
+  ms.map((m, i) => ({ ...m, score: sc[i].score, price: sc[i].price, cond: sc[i].cond, parts: sc[i].parts }));
 
 const KEYS: Record<SortKey, (m: Match) => number | null> = {
   score: (m) => m.score,
   // 가격대로 찾기에서 최대 가격을 비우면 fit이 없으니 지금 기준 가격으로 (한 후보 묶음 안에서는 둘이 섞이지 않는다)
   fit: (m) => m.fit ?? priceOf(m.u),
+  // 조건 대비 가격이 낮은 순 (예상 가격보다 많이 낮은 단지가 앞)
+  vr: (m) => (m.u.vr != null && Number.isFinite(m.u.vr) ? -m.u.vr : null),
   c5: (m) => m.u.c5,
   c10: (m) => m.u.c10,
   n: (m) => m.u.n,

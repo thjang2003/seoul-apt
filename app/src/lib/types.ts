@@ -107,10 +107,19 @@ export interface CompareStats {
 
 export type Dir = 'high' | 'low';
 
+/** 구간 정의: edges는 구간의 아래 경계(null은 −∞), q5는 구 안 5분위 (config/score.yaml buckets, v0.15~) */
+export interface BucketSpec {
+  edges?: (number | null)[];
+  q5?: boolean;
+  labels?: string[];
+}
+
 /** 내 기준 점수의 기준 하나 (config/score.yaml) */
 export interface Criterion {
   key: string;
   name: string;
+  /** 묶음: price 가격 판단 / traffic 교통 / school 학군 / complex 단지 (v0.15~) */
+  group?: string;
   field?: string;
   periods?: number[];
   period?: number;
@@ -119,12 +128,36 @@ export interface Criterion {
   basis: 'backtest' | 'convention';
   signal: string;
   labels: Record<Dir, string>;
+  buckets?: BucketSpec;
+  /** 판단 보류(v0.15~): "후보 안 순위"에서 고른 방향 쪽으로 이 값을 넘으면(낮을수록이면 low 미만, 높을수록이면 high 이상)
+   *  자료 없음처럼 가운데 점수로 둔다. 조건 대비 가격의 "많이 낮음"처럼 모형이 못 본 이유일 가능성이 큰 값 */
+  hold?: { low?: number; high?: number };
+}
+
+export interface ScoreGroup {
+  key: string;
+  name: string;
+  desc: string;
+}
+
+/** 내 조건 빠른 설정: 교통·학군·단지 기준의 가중치 */
+export interface ScorePreset {
+  key: string;
+  name: string;
+  weights: Record<string, number>;
 }
 
 export interface ScoreConfig {
   weight_labels: string[];
   missing_percentile: number;
   criteria: Criterion[];
+  /** v0.15~: 기준 묶음, 가격 판단 비중(가격 판단 : 내 조건), 내 조건 빠른 설정, 과거 검증 반영 점수의 눈금(±scale → 0·100점) */
+  groups?: ScoreGroup[];
+  balance?: { options: [number, string][]; default: number };
+  presets?: ScorePreset[];
+  evidence?: { scale: number };
+  /** 과거 검증 반영 점수에서 구 안 5분위로 나누는 기준의 구별 20·40·60·80% 경계 {신호: {구 코드: [4개]}} */
+  qcuts?: Record<string, Record<string, (number | null)[]>>;
 }
 
 /** 점수 기준 검증 요약 (scripts/backtest_signals_v1.py → backtest.json) */
@@ -137,10 +170,50 @@ export interface BacktestStat {
   verdict: string;
 }
 
+/** 구간별 비교 (scripts/backtest_signals_v6.py → backtest.json buckets). 값은 이듬해 같은 구 가운데 대비 변화(0.01 = 1%p) */
+export interface BucketGroupStat {
+  uni: (number | null)[];
+  upos: number[];
+  joint: (number | null)[];
+  jpos: number[];
+  dates: number[];
+}
+export interface BucketResult {
+  kind: 'q5' | 'edges';
+  edges?: (number | null)[];
+  labels: string[];
+  /** 구간별 단위×시점 수 */
+  n: number[];
+  /** 단독 비교: 시점 평균, 양(+)인 시점 수, 값이 있는 시점 수 */
+  uni: (number | null)[];
+  upos: number[];
+  udates: number[];
+  /** 함께 고려(다른 기준이 같을 때): 시점 평균, 양인 시점 수 (시점 수는 udates와 같다) */
+  joint: (number | null)[];
+  jpos: number[];
+  /** 점수에 쓰는 값: 함께 고려한 값을 시점 사이 흔들림만큼 0 쪽으로 줄인 값 */
+  used: (number | null)[];
+  /** 정부 계열별 (config/regimes.yaml camps) */
+  byg?: Record<string, BucketGroupStat>;
+}
+
+export interface Regimes {
+  /** 계열 키 → 이름 (예: 민주 → 민주당 계열 정부) */
+  camps: Record<string, string>;
+  presidents: { name: string; party: string; camp: string; start: string; end: string | null }[];
+  /** 기준 시점(dates)마다 [대통령, 계열] */
+  by_date: [string | null, string | null][];
+}
+
 export interface Backtest {
   as_of: string;
   dates: string[];
-  signals: Record<string, { name: string; desc: string; h1?: BacktestStat; h2?: BacktestStat }>;
+  signals: Record<
+    string,
+    { name: string; desc: string; h1?: BacktestStat & { camps?: Record<string, [number | null, number, number]> }; h2?: BacktestStat }
+  >;
+  buckets?: Record<string, BucketResult>;
+  regimes?: Regimes;
 }
 
 export interface Source {
@@ -180,6 +253,26 @@ export interface Meta {
   commute?: CommuteMeta;
   /** 지금 기준 가격(추정) 계산 기준 (v0.8~, config/metrics.yaml now_price) */
   now_price?: NowBasis | null;
+  /** 조건 대비 가격 방법·정확도 (v0.15~, config/value.yaml, docs/value.md) */
+  value?: ValueMeta;
+}
+
+/** 조건 대비 가격: 같은 구 주변 단지 시세를 이 단지 조건으로 고친 예상 가격과 지금 기준 가격 비교 */
+export interface ValueMeta {
+  bandwidth_m: number;
+  same_gu_only: boolean;
+  gu_prior: number;
+  weight_cap: number;
+  comparables: number;
+  /** 표현 경계: very_low 미만 많이 낮음, low 미만 낮은 편, high 이상 높은 편, very_high 이상 많이 높음 */
+  label: { low: number; high: number; very_low: number; very_high: number };
+  /** 자기 단지를 빼고 맞힌 오차 |지금 ÷ 예상 − 1|의 중위값, [최근 12개월 거래 수 구간, 중위 오차, 단위 수] */
+  accuracy: { median: number; by_n: [string, number, number][]; units: number };
+  shares: Record<string, number>;
+  /** 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 [설명, 배수 − 1] */
+  effects: [string, number][];
+  units: number;
+  dongs: number;
 }
 
 /** 지금 기준 가격 계산 기준과 기준 달까지 12개월 같은 단지 기준 가격 변화 */
@@ -280,6 +373,9 @@ export interface ListUnit {
   ac?: number | null;
   /** 업무지구 접근성 원값 0~3.5 (v0.10~) */
   cm?: number | null;
+  /** 조건 대비 가격: 지금 기준 가격 ÷ 예상 가격 − 1, 예상 가격(만원, 기준 면적) (v0.15~) */
+  vr?: number | null;
+  ve?: number | null;
 }
 
 /** 앱 안에서 쓰는 단위: 목록 파일의 구 코드와 이름을 붙인다 */
@@ -328,6 +424,9 @@ export interface DetailUnit {
   tr: Trade[];
   /** 지금 기준 가격에 쓴 거래 (v0.8~) */
   nt?: NowTrade[];
+  /** 조건 대비 가격의 주변 비교 단위 [단지, 면적 그룹, 거리 m, ㎡당 지금 기준, 조건 보정 배수, 몫]과 구 평균 몫 (v0.15~) */
+  vc?: [string, string, number, number | null, number | null, number | null][];
+  vp?: number | null;
 }
 
 /** 공동주택 단지 정보 (국토교통부 공동주택관리정보시스템, 관리사무소가 입력한 값 포함) */
@@ -372,6 +471,8 @@ export interface DetailFile {
   cx?: Record<string, ComplexInfo>;
   /** 단지(apt_id)별 위치 (좌표가 있는 단지만, v0.9~) */
   lc?: Record<string, LocationInfo>;
+  /** 이 구 단지 이름 (조건 대비 가격의 비교 단지 표시, v0.15~) */
+  nm?: Record<string, string>;
 }
 
 /** 단지 위치: 필지 중심 좌표, 가까운 역(이름·노선·직선거리 m), 800m 안 역 수, 단지·역 지면 높이와 차이(m, 근사) */

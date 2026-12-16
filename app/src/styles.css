@@ -376,3 +376,36 @@ table.kv td:first-child { white-space: nowrap; color: var(--ink2); width: 7.5em;
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+/* v0.15: 내 기준 점수 묶음·비중·빠른 설정·점수 매기는 방법, 구간별 과거 검증 표, 조건 대비 가격 */
+.crit-opts { margin-top: 6px; }
+.opt { padding: 12px 0; border-top: 1px solid var(--line); }
+.opt-n { display: block; font-weight: 600; margin-bottom: 8px; }
+.opt .seg { display: flex; width: 100%; max-width: 480px; }
+.opt .seg button { flex: 1; min-width: 0; padding: 0 6px; font-size: 14px; }
+.opt .keys { max-width: 480px; }
+.opt .note { margin-top: 6px; font-size: 13px; max-width: 80ch; }
+.crit-g { border-top: 2px solid var(--ink); margin-top: 10px; padding-top: 10px; }
+.crit-g h3 { font-size: 16px; font-weight: 600; }
+.crit-g h3 small { display: block; font-size: 13px; font-weight: 400; color: var(--ink2); }
+.crit-g .crit-list { margin-top: 4px; }
+.crit-o select:disabled { opacity: 0.5; }
+details.bk { margin-top: 6px; }
+details.bk > summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; color: var(--ink2); font-size: 14px; }
+details.bk .note { margin-top: 6px; }
+.bk-scroll { overflow-x: auto; max-width: 100%; }
+.bk-t { max-width: 560px; margin-top: 4px; }
+.bk-t th, .bk-t td { padding: 6px 6px; font-size: 14px; }
+.bk-t td small { font-size: 12px; }
+.bk-t th.camp small { display: block; font-size: 12px; font-weight: 400; }
+tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.vr { font-weight: 600; }
+.vr-line { margin-bottom: 6px; }
+.vr-line .vr { font-size: 24px; }
+.warn { border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; margin-top: 10px; font-size: 14px; }
+.vc-t { margin-top: 10px; }
+.vc-t td:first-child { white-space: normal; }
+.vc-t tr.self td { font-weight: 600; }
+.subsc { font-size: 13px; color: var(--ink2); white-space: nowrap; flex-shrink: 0; }
+.r4 { margin-top: 4px; }
+.score-tbl tr.grp th { color: var(--ink); font-weight: 600; font-size: 14px; padding-top: 14px; }

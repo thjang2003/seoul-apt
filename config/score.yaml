@@ -1,139 +1,237 @@
-# 내 기준 점수 기본값 — 2차 기획 1단계 (CLAUDE.md 11-4, 2026-12-14)
+# 내 기준 점수 기본값 — 2차 기획 1단계 (CLAUDE.md 11-4, 2026-12-14), 묶음·필요별 설정·과거 검증 반영 (11-16, v0.15, 2026-12-16)
 #
-# 점수 = 후보(입력한 지역·가격대 또는 예산 안의 단지) 안에서 기준별 백분위(0~100)를 가중치로 평균한 값.
-#   - 방향 high: 값이 클수록 백분위가 높다 / low: 값이 작을수록 높다
-#   - 값이 없는 기준은 50(가운데)으로 본다
+# 점수 = 가격 판단 비중 × (가격 판단 묶음 점수) + (1 − 비중) × (내 조건 묶음 점수)
+#   - 묶음 점수 = 묶음 안 기준 점수를 가중치로 평균한 값. 한 묶음의 가중치가 모두 0이면 다른 묶음만 쓴다
+#   - 기준 점수(점수 매기는 방법 두 가지, 사용자가 고른다)
+#     · 후보 안 순위(기본): 후보(입력한 지역·가격대 또는 예산 안의 단지) 안에서 기준값의 백분위(0~100). 방향 high는 값이
+#       클수록, low는 작을수록 높다. 값이 없으면 50(가운데)
+#     · 과거 검증 반영: 기준값이 든 구간이 과거(2006~2024년 19개 시점) 이듬해 같은 구 가운데보다 얼마나 더(덜) 올랐는지
+#       (다른 기준을 함께 고려하고 시점마다 엇갈린 만큼 줄인 값, docs/backtest.md "구간별 비교")를 점수로 바꾼다:
+#       50 + 50 × (값 ÷ evidence.scale), 0~100에서 자름. 검증이 약한 기준은 모두 50 근처라 저절로 영향이 작다
 #   - 가중치: 0 안 봄 / 1 조금 / 2 보통 / 3 중요. 사용자가 앱에서 바꾸고, 브라우저에 저장된다
-# 점수는 후보 안의 상대 순위이며 미래 가격을 예측하지 않는다(화면에 적는다).
+# 점수는 상대 비교이며 미래 가격을 예측하지 않는다(화면에 적는다).
 #
 # 기본 방향을 정한 근거 (basis)
-#   - backtest: 과거 자료 검증(docs/backtest.md)에서 6개 시점 모두 같은 방향이었던 기준 → 그 방향
-#   - convention: 검증 결과가 일정하지 않은 기준 → 흔히 쓰는 방향. 앱에서 검증 결과를 함께 보여 준다
-# 기본 가중치는 모두 보통(2). 사용자가 고른다.
+#   - backtest: 과거 자료 검증(docs/backtest.md)에서 시점의 4분의 3 이상, 그리고 민주당 계열·보수 정당 계열 정부 시점 각각의
+#     과반에서 같은 방향이었던 기준 → 그 방향. 2026-12-16 20년 검증(2006~2024년 19개 시점)에서는 해당하는 기준이 없다
+#   - convention: 검증 결과가 일정하지 않은 기준 → 흔히 쓰는 방향(가격 판단 기준은 "덜 비싼 쪽"). 앱에서 검증 결과를 함께 보여 준다
+#   (v0.14까지는 2019~2024년 6개 시점에서 "모든 시점 같은 방향"이던 상승률·구 대비 수준 변화·전세가율 변화를 backtest로 뒀으나,
+#    20년으로 늘리자 2009~2018년과 2019~2024년의 방향이 반대여서 모두 convention이 됐다. 2026-12-16 사용자 요청: "정권이 바뀌니
+#    최소 20년 자료로")
+#
+# 구간(buckets): 구간별 백테스트와 과거 검증 반영 점수에 쓴다. edges는 구간의 아래 경계(null은 −∞), q5는 구 안 5분위
 
 weight_labels: ["안 봄", "조금", "보통", "중요"]
 missing_percentile: 50
 
+groups:
+  - {key: price, name: 가격 판단, desc: "지금 가격이 비슷한 조건의 단지·자기 과거·전세에 비해 낮은 편인가"}
+  - {key: traffic, name: 교통, desc: "역·업무지구까지 가까운가"}
+  - {key: school, name: 학군, desc: "초등학교·학원이 가까운가"}
+  - {key: complex, name: 단지, desc: "얼마나 새것이고 큰가, 거래가 활발한가"}
+
+# 가격 판단 비중: 가격 판단 묶음 : 내 조건(교통·학군·단지) 묶음
+balance:
+  options: [[0.7, 가격 위주], [0.5, 반반], [0.3, 조건 위주]]
+  default: 0.5
+
+# 내 조건 빠른 설정 (2026-12-16 사용자 요청: "학군·초품아·교통 등 사람마다 요구가 다르니 각자의 필요에 맞춰 점수화")
+# 교통·학군·단지 기준의 가중치만 바꾼다. 가격 판단 기준은 그대로 둔다
+presets:
+  - {key: even, name: 고르게, weights: {sd: 2, cm: 2, hl: 2, el: 2, ac: 2, age: 2, hh: 2, n: 2}}
+  - {key: commute, name: 출퇴근, weights: {sd: 3, cm: 3, hl: 2, el: 1, ac: 1, age: 1, hh: 1, n: 1}}
+  - {key: school, name: 학군, weights: {sd: 2, cm: 1, hl: 1, el: 2, ac: 3, age: 1, hh: 2, n: 1}}
+  - {key: kids, name: 초품아, weights: {sd: 1, cm: 1, hl: 2, el: 3, ac: 2, age: 2, hh: 2, n: 1}}
+  - {key: new, name: 신축·대단지, weights: {sd: 2, cm: 1, hl: 1, el: 1, ac: 1, age: 3, hh: 3, n: 2}}
+
+evidence:
+  scale: 0.03        # 과거 검증 반영: 구간 값 ±3%p(이듬해 같은 구 가운데 대비) → 0·100점
+
 criteria:
-  - key: age
-    name: 연식
-    field: b                 # 목록 b(건축년도) → 경과 연수 = 기준일 연도 − b
-    dir: low                 # 새것일수록
-    weight: 2
-    basis: convention
-    signal: age              # docs/backtest.md 의 기준 key
-    labels: {high: 오래될수록, low: 새것일수록}
-
-  - key: n
-    name: 최근 거래량
-    field: n                 # 최근 12개월 거래 수
-    dir: high                # 거래가 많을수록 (사고팔기 쉬움, 가격 자료도 촘촘함)
-    weight: 2
-    basis: convention
-    signal: n
-    labels: {high: 많을수록, low: 적을수록}
-
-  - key: hh
-    name: 세대수
-    field: hh                # 공동주택 단지 정보의 세대수 (같은 도로명주소로 따로 등록된 임대 포함). 단지 정보에 없는 작은 단지는 값 없음
-    dir: high                # 많을수록 — 단지가 클수록 관리·편의시설과 거래가 많다는 통념 (검증 결과는 docs/backtest.md)
-    weight: 2
-    basis: convention
-    signal: hh
-    labels: {high: 많을수록, low: 적을수록}
+  # ── 가격 판단 ─────────────────────────────────────────────────────────────
+  - key: vr
+    name: 조건 대비 가격
+    group: price
+    field: vr                # 지금 기준 가격 ÷ 예상 가격(같은 구 주변 단지를 이 단지 조건으로 고친 값) − 1 (v0.15, docs/value.md)
+    dir: low                 # 조건에 비해 낮을수록 — 같은 조건을 덜 내고 사는 쪽(흔히 쓰는 방향). 검증 결과는 docs/backtest.md
+    weight: 3                # 중요 — 사용자 요청(2026-12-16): "현재 가격이 합리적인가"가 매수 판단의 중심
+    basis: convention        # 20년 검증: 1년 뒤 19개 시점 중 13번, 2년 뒤 18개 시점 중 14번 낮았던 단지가 더 오름(가격 기준 중 가장 일정).
+                             # 구간으로 보면 +10% 이상(조건보다 비싼 단지)이 19개 시점 중 16~17번 덜 올랐다
+    # 판단 보류: 고른 방향 쪽으로 이 값을 넘으면(낮을수록이면 −20% 미만, 높을수록이면 +20% 이상) "후보 안 순위"에서 자료 없음처럼
+    # 가운데(missing_percentile)로 둔다. 모형이 못 본 이유(동·향·관리 상태·나홀로 등)일 가능성이 크고, 20년 검증에서 −20% 미만
+    # 구간은 이듬해 같은 구 가운데와 차이가 없었다(함께 고려 +0.2%p, 19개 시점 중 12번 +, 점수에 쓴 값 0). config/value.yaml label과 같다
+    hold: {low: -0.2, high: 0.2}
+    signal: vr
+    labels: {high: 조건에 비해 비쌀수록, low: 조건에 비해 쌀수록}
+    buckets:
+      edges: [null, -0.2, -0.1, -0.03, 0.03, 0.1, 0.2]
+      labels: ["−20% 미만", "−20~−10%", "−10~−3%", "−3~+3%", "+3~+10%", "+10~+20%", "+20% 이상"]
 
   - key: chg
     name: 상승률
+    group: price
     periods: [1, 2, 3]       # 1·2·3년 누적 (목록 c1·c2·c3)
     period: 3
-    dir: low                 # 덜 오를수록 — 검증: 2·3년 상승률이 낮았던 단지가 이듬해 같은 구 안에서 더 오름 (6개 시점 모두)
-    weight: 2
-    basis: backtest
+    dir: low                 # 덜 오를수록 — 가격 판단 관점(덜 오른 쪽이 자기 과거에 비해 덜 비싸다). 20년 검증은 일정하지 않음:
+                             # 2009~2018년 시점은 많이 오른 단지가, 2019~2024년 시점은 덜 오른 단지가 이듬해 더 올랐다
+    weight: 1                # v0.15: 2 → 1 (20년 검증에서 방향이 일정하지 않은 가격 기준은 조금, 조건 대비 가격을 중심으로)
+    basis: convention        # v0.14까지 backtest (2019~2024년 6개 시점 모두 이 방향)
     signal: c{p}
     labels: {high: 많이 오를수록, low: 덜 오를수록}
-
-  - key: dd
-    name: 전고점 대비
-    field: dd                # 지금 기준 가격 ÷ 전고점(4개 분기 이동 중위가의 최댓값) − 1 (v0.8~)
-    dir: low                 # 전고점보다 많이 낮을수록 — 검증 결과는 일정하지 않음(평균은 이 방향)
-    weight: 2
-    basis: convention
-    signal: dd
-    labels: {high: 전고점에 가까울수록, low: 전고점보다 낮을수록}
-
-  - key: jr
-    name: 전세가율
-    field: jr
-    dir: high                # 높을수록 — 매매가를 받쳐 주는 전세 비중 (CLAUDE.md 11-6)
-    weight: 2
-    basis: convention
-    signal: jr
-    labels: {high: 높을수록, low: 낮을수록}
-
-  - key: jg
-    name: 전세가율 변화
-    periods: [5, 10]         # 현재 전세가율 − 직전 5·10년 평균 (목록 jr − j5, jr − j10)
-    period: 5
-    dir: high                # 과거 평균보다 높아졌을수록 — 검증: 6개 시점 모두 이 방향 (직전 5년 평균 기준)
-    weight: 2
-    basis: backtest
-    signal: jg
-    labels: {high: 과거보다 높아졌을수록, low: 과거보다 낮아졌을수록}
+    buckets: {q5: true}
 
   - key: rg
     name: 구 대비 가격 수준 변화
+    group: price
     periods: [5, 10]         # 구 대비 상대 위치 ÷ 직전 5·10년 평균 − 1 (목록 rn ÷ r5, rn ÷ r10)
     period: 5
-    dir: low                 # 과거보다 낮아졌을수록 — 검증: 6개 시점 모두 이 방향 (직전 5년 평균 기준)
-    weight: 2
-    basis: backtest
+    dir: low                 # 과거보다 낮아졌을수록 — 가격 판단 관점(구 안에서 평소보다 싸졌다). 20년 검증은 일정하지 않음
+                             # (구 안 상위 20%·하위 20% 모두 덜 오름)
+    weight: 1                # v0.15: 2 → 1 (chg와 같은 이유)
+    basis: convention        # v0.14까지 backtest (2019~2024년 6개 시점 모두 이 방향, 직전 5년 평균 기준)
     signal: rg
     labels: {high: 과거보다 높아졌을수록, low: 과거보다 낮아졌을수록}
+    buckets: {q5: true}
 
-  # 위치 기준 (2차 기획 2단계, v0.9, 2026-12-16). 단지 좌표는 브이월드 연속지적도 필지 중심(근사), 방법은 docs/location.md
+  - key: jg
+    name: 전세가율 변화
+    group: price
+    periods: [5, 10]         # 현재 전세가율 − 직전 5·10년 평균 (목록 jr − j5, jr − j10)
+    period: 5
+    dir: high                # 과거 평균보다 높아졌을수록 — 가격 판단 관점(전세가 받쳐 주는 몫이 평소보다 크다). 20년 검증은 일정하지 않음
+                             # (전월세 자료가 2011년부터라 2014~2024년 11개 시점)
+    weight: 1                # v0.15: 2 → 1 (chg와 같은 이유)
+    basis: convention        # v0.14까지 backtest (2019~2024년 6개 시점 모두 이 방향, 직전 5년 평균 기준)
+    signal: jg
+    labels: {high: 과거보다 높아졌을수록, low: 과거보다 낮아졌을수록}
+    buckets: {q5: true}
+
+  - key: dd
+    name: 전고점 대비
+    group: price
+    field: dd                # 지금 기준 가격 ÷ 전고점(4개 분기 이동 중위가의 최댓값) − 1 (v0.8~)
+    dir: low                 # 전고점보다 많이 낮을수록 — 가격 판단 관점(흔히 쓰는 방향). 20년 검증은 일정하지 않음
+    weight: 1                # v0.15: 2 → 1 (검증이 일정하지 않은 가격 기준은 조금, 조건 대비 가격을 중심으로)
+    basis: convention
+    signal: dd
+    labels: {high: 전고점에 가까울수록, low: 전고점보다 낮을수록}
+    buckets: {q5: true}
+
+  - key: jr
+    name: 전세가율
+    group: price
+    field: jr
+    dir: high                # 높을수록 — 매매가를 받쳐 주는 전세 비중 (CLAUDE.md 11-6)
+    weight: 1                # v0.15: 2 → 1 (dd와 같은 이유)
+    basis: convention
+    signal: jr
+    labels: {high: 높을수록, low: 낮을수록}
+    buckets: {q5: true}
+
+  # ── 교통 ── 위치 기준 (2차 기획 2단계, v0.9, 2026-12-16). 단지 좌표는 브이월드 연속지적도 필지 중심(근사), 방법은 docs/location.md
   - key: sd
     name: 역까지 거리
+    group: traffic
     field: sd                # 가장 가까운 지하철역까지 직선거리(m). 역세권 = 도보 10분(약 800m) 안 (CLAUDE.md 11-3)
     dir: low                 # 가까울수록 (흔히 쓰는 방향, 검증 결과는 docs/backtest.md)
     weight: 2
     basis: convention
     signal: sd
     labels: {high: 멀수록, low: 가까울수록}
-
-  - key: hl
-    name: 역과 높이 차(언덕)
-    field: hd                # |단지 지면 높이 − 가까운 역 지면 높이| (m, 근사). 역까지 오르막이든 내리막이든 크기로 본다
-    dir: low                 # 평지일수록 (흔히 쓰는 방향, 검증 결과는 docs/backtest.md)
-    weight: 2
-    basis: convention
-    signal: hl
-    labels: {high: 높이 차 클수록, low: 평지일수록}
-
-  # 학군 (2차 기획 2단계, v0.10, 2026-12-16. CLAUDE.md 11-3: 초등학교 도보 거리 + 학원 밀집도). 방법은 docs/school_zone.md
-  - key: el
-    name: 초등학교까지 거리
-    field: el                # 가장 가까운 공립 초등학교까지 직선거리(m). 배정 학교와 다를 수 있다
-    dir: low                 # 가까울수록 (흔히 쓰는 방향)
-    weight: 2
-    basis: convention
-    signal: el
-    labels: {high: 멀수록, low: 가까울수록}
-
-  - key: ac
-    name: 학원 수(1km 안)
-    field: ac                # 단지에서 직선 1km 안 입시·보습·어학 학원·교습소 수 (config/geo.yaml school_zone)
-    dir: high                # 많을수록 (흔히 쓰는 방향)
-    weight: 2
-    basis: convention
-    signal: ac
-    labels: {high: 많을수록, low: 적을수록}
+    buckets:
+      edges: [0, 300, 500, 800, 1200]
+      labels: ["300m 미만", "300~500m", "500~800m", "800~1,200m", "1,200m 이상"]
 
   # 업무지구 접근성 (CLAUDE.md 11-11, v0.10). 방법은 docs/commute.md, 기준값은 config/commute.yaml
   - key: cm
     name: 업무지구 접근성
+    group: traffic
     field: cm                # 강남·여의도·종각/광화문 가까움(30분 이하 1 → 60분 이상 0)의 합 + 판교 0.5배 (0~3.5)
     dir: high                # 가까울수록 (흔히 쓰는 방향)
     weight: 2
     basis: convention
     signal: cm
     labels: {high: 가까울수록, low: 멀수록}
+    buckets:
+      edges: [0, 1, 1.5, 2, 2.5, 3]
+      labels: ["1 미만", "1~1.5", "1.5~2", "2~2.5", "2.5~3", "3 이상"]
+
+  - key: hl
+    name: 역과 높이 차(언덕)
+    group: traffic
+    field: hd                # |단지 지면 높이 − 가까운 역 지면 높이| (m, 근사). 역까지 오르막이든 내리막이든 크기로 본다
+    dir: low                 # 평지일수록 (흔히 쓰는 방향, 검증 결과는 docs/backtest.md)
+    weight: 2
+    basis: convention
+    signal: hl
+    labels: {high: 높이 차 클수록, low: 평지일수록}
+    buckets:
+      edges: [0, 5, 10, 20]
+      labels: ["5m 미만", "5~10m", "10~20m", "20m 이상"]
+
+  # ── 학군 ── (2차 기획 2단계, v0.10, 2026-12-16. CLAUDE.md 11-3: 초등학교 도보 거리 + 학원 밀집도). 방법은 docs/school_zone.md
+  - key: el
+    name: 초등학교까지 거리
+    group: school
+    field: el                # 가장 가까운 공립 초등학교까지 직선거리(m). 배정 학교와 다를 수 있다
+    dir: low                 # 가까울수록 (흔히 쓰는 방향)
+    weight: 2
+    basis: convention
+    signal: el
+    labels: {high: 멀수록, low: 가까울수록}
+    buckets:
+      edges: [0, 200, 400, 600]
+      labels: ["200m 미만", "200~400m", "400~600m", "600m 이상"]
+
+  - key: ac
+    name: 학원 수(1km 안)
+    group: school
+    field: ac                # 단지에서 직선 1km 안 입시·보습·어학 학원·교습소 수 (config/geo.yaml school_zone)
+    dir: high                # 많을수록 (흔히 쓰는 방향)
+    weight: 2
+    basis: convention
+    signal: ac
+    labels: {high: 많을수록, low: 적을수록}
+    buckets:
+      edges: [0, 30, 60, 100, 200, 400]
+      labels: ["30곳 미만", "30~60곳", "60~100곳", "100~200곳", "200~400곳", "400곳 이상"]
+
+  # ── 단지 ──
+  - key: age
+    name: 연식
+    group: complex
+    field: b                 # 목록 b(건축년도) → 경과 연수 = 기준일 연도 − b
+    dir: low                 # 새것일수록
+    weight: 2
+    basis: convention
+    signal: age              # docs/backtest.md 의 기준 key
+    labels: {high: 오래될수록, low: 새것일수록}
+    buckets:
+      edges: [0, 5, 10, 15, 20, 25, 30, 35]
+      labels: ["5년 미만", "5~10년", "10~15년", "15~20년", "20~25년", "25~30년", "30~35년", "35년 이상"]
+
+  - key: hh
+    name: 세대수
+    group: complex
+    field: hh                # 공동주택 단지 정보의 세대수 (같은 도로명주소로 따로 등록된 임대 포함). 단지 정보에 없는 작은 단지는 값 없음
+    dir: high                # 많을수록 — 단지가 클수록 관리·편의시설과 거래가 많다는 통념 (검증 결과는 docs/backtest.md)
+    weight: 2
+    basis: convention
+    signal: hh
+    labels: {high: 많을수록, low: 적을수록}
+    buckets:
+      edges: [0, 300, 500, 1000, 2000]
+      labels: ["300세대 미만", "300~500세대", "500~1,000세대", "1,000~2,000세대", "2,000세대 이상"]
+
+  - key: n
+    name: 최근 거래량
+    group: complex
+    field: n                 # 최근 12개월 거래 수
+    dir: high                # 거래가 많을수록 (사고팔기 쉬움, 가격 자료도 촘촘함)
+    weight: 2
+    basis: convention
+    signal: n
+    labels: {high: 많을수록, low: 적을수록}
+    buckets:                 # 1~2건은 이듬해 변화를 잴 수 없어(3건 이상만 비교) 검증 대상이 아니다
+      edges: [0, 3, 6, 11, 21, 51]
+      labels: ["1~2건", "3~5건", "6~10건", "11~20건", "21~50건", "51건 이상"]

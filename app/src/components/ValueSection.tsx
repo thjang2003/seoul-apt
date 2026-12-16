@@ -1,0 +1,194 @@
+// 상세 "조건 대비 가격" (v0.15~): 지금 기준 가격과 예상 가격(같은 구에서 가까운 단지들의 ㎡당 시세를 이 단지 조건으로 고친 값),
+// 예상에 쓴 주변 단지와 몫, 조건 보정 기준, 정확도와 한계, 구간별 과거 검증. 방법은 docs/value.md.
+import { MINUS, num, won } from '../lib/format';
+import { priceOf } from '../lib/recommend';
+import { bucketOf, evidencePoints } from '../lib/score';
+import type { Backtest, DetailUnit, Meta, Unit } from '../lib/types';
+import { BAND_NAMES, valueBand, vrPct } from '../lib/value';
+import { BucketTable } from './BucketTable';
+
+interface Props {
+  meta: Meta;
+  unit: Unit;
+  det: DetailUnit;
+  /** 이 구 단지 이름 */
+  names: Record<string, string>;
+  /** 면적 그룹 → "84형" */
+  groupLabel: (g: string) => string;
+  bt: Backtest | null;
+  gap?: boolean;
+}
+
+const sharePct = (v: number) => (v >= 0.995 ? '100%' : v < 0.005 ? '1% 미만' : `${Math.round(v * 100)}%`);
+const effPct = (v: number) => `${v < 0 ? MINUS : '+'}${Math.abs(v * 100).toFixed(1)}%`;
+
+/** 최근 12개월 거래 수 → 정확도 표의 구간 이름 */
+function nLabel(n: number): string {
+  if (n <= 1) return '1건';
+  if (n === 2) return '2건';
+  if (n <= 4) return '3~4건';
+  if (n <= 9) return '5~9건';
+  return '10건 이상';
+}
+
+export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Props) {
+  const vm = meta.value;
+  if (!vm) return null;
+  const h2 = <h2 className={gap ? 'gap' : undefined}>조건 대비 가격</h2>;
+  const v = unit.vr;
+  const band = valueBand(v, vm.label);
+  if (v == null || band == null || unit.ve == null) {
+    return (
+      <>
+        {h2}
+        <p className="note">단지 위치나 지금 기준 가격이 없어 예상 가격을 계산하지 못했습니다.</p>
+      </>
+    );
+  }
+  const cur = priceOf(unit);
+  const area = unit.na ?? null;
+  const comps = det.vc ?? [];
+  const shown = comps.reduce((a, r) => a + (r[5] ?? 0), 0);
+  const prior = det.vp ?? 0;
+  const rest = Math.max(0, 1 - shown - prior);
+  const acc = vm.accuracy.by_n.find((r) => r[0] === nLabel(unit.n));
+  const br = bt?.buckets?.vr;
+  const sel = br ? bucketOf(v, br) : null;
+  const scale = meta.score.evidence?.scale ?? 0.03;
+
+  return (
+    <>
+      {h2}
+      <p className="vr-line">
+        <b className={`vr ${band}`}>
+          {vrPct(v)} · {BAND_NAMES[band]}
+        </b>
+      </p>
+      <p>
+        지금 기준 가격 {won(cur)}은, 같은 구에서 가까운 단지들의 시세를 이 단지 조건(연식·세대수·평형·역까지 거리·언덕·초등학교·학원·업무지구
+        접근성)으로 고친 예상 가격 {won(unit.ve)}
+        {Math.round(v * 100) === 0 ? '과 거의 같습니다' : `보다 ${Math.abs(Math.round(v * 100))}% ${v < 0 ? '낮습니다' : '높습니다'}`}.
+        ±{Math.round(vm.label.high * 100)}% 안은 &quot;비슷함&quot;, ±{Math.round(vm.label.very_high * 100)}%를 넘으면 &quot;많이&quot;로
+        적습니다.
+      </p>
+      {band === 'vlow' && (
+        <p className="warn">
+          예상보다 많이 낮은 단지는 넣지 못한 조건(재건축·리모델링 진행 상황, 동·층·향, 소형 단지, 대지 지분, 신고 자료 오류 등) 때문인 경우가
+          많습니다.
+          {br && br.joint[0] != null
+            ? ` 과거 검증에서 이 구간(${br.labels[0]}) 단지는 이듬해 같은 구 가운데보다 평균 ${Math.abs(br.joint[0]! * 100).toFixed(1)}%p ${br.joint[0]! < 0 ? '덜' : '더'} 올랐습니다(다른 기준을 함께 고려, +였던 시점 ${br.jpos[0]}/${br.udates[0]}).`
+            : ''}{' '}
+          낮다는 숫자만으로 판단하지 말고 이유를 확인하세요.
+        </p>
+      )}
+      {comps.length > 0 && (
+        <div className="bk-scroll">
+          <table className="vc-t">
+            <thead>
+              <tr>
+                <th>예상에 쓴 단지</th>
+                <th>거리</th>
+                <th>㎡당</th>
+                <th>이 조건이면</th>
+                <th>몫</th>
+              </tr>
+            </thead>
+            <tbody>
+              {area != null && (
+                <tr className="self">
+                  <td>
+                    이 단지 (지금 기준)
+                    <small>{groupLabel(unit.g)}</small>
+                  </td>
+                  <td>—</td>
+                  <td>{num(cur / area)}만</td>
+                  <td>
+                    예상 {num(unit.ve / area)}만
+                  </td>
+                  <td />
+                </tr>
+              )}
+              {comps.map(([id, g, d, ppm, f, sh]) => (
+                <tr key={`${id}|${g}`}>
+                  <td>
+                    {names[id] ?? id}
+                    <small>{groupLabel(g)}</small>
+                  </td>
+                  <td>{num(d)}m</td>
+                  <td>{ppm != null ? `${num(ppm)}만` : '—'}</td>
+                  <td>
+                    {ppm != null && f != null ? `${num(ppm * f)}만` : '—'}
+                    {f != null && <small>×{f.toFixed(2)}</small>}
+                  </td>
+                  <td>{sh != null ? sharePct(sh) : '—'}</td>
+                </tr>
+              ))}
+              {rest >= 0.005 && (
+                <tr>
+                  <td>그 밖의 주변 단지</td>
+                  <td />
+                  <td />
+                  <td />
+                  <td>{sharePct(rest)}</td>
+                </tr>
+              )}
+              {prior >= 0.005 && (
+                <tr>
+                  <td>구 평균 (이 단지 제외)</td>
+                  <td />
+                  <td />
+                  <td />
+                  <td>{sharePct(prior)}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="note">
+        예상 ㎡당 가격은 같은 구 단지들(이 단지 제외)의 ㎡당 지금 기준 가격을 이 단지 조건으로 고친 값(×보정 배수)을, 가까울수록 크게(약{' '}
+        {vm.bandwidth_m}m에서 몫이 0.6배, {vm.bandwidth_m * 4}m 밖은 0) 최근 거래가 많을수록 크게(최대 {vm.weight_cap}건) 평균한 값입니다.
+        주변 단지가 적으면 구 평균 쪽으로 당깁니다. 표에는 몫이 큰 {vm.comparables}곳까지 보입니다. ㎡당 가격은 만원입니다.
+      </p>
+      {vm.effects.length > 0 && (
+        <details className="tbl">
+          <summary>조건 보정 기준 보기 (같은 동네에서 조건 하나만 다를 때)</summary>
+          <table>
+            <thead>
+              <tr>
+                <th>조건</th>
+                <th>㎡당 가격 차이</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vm.effects.map(([t, e]) => (
+                <tr key={t}>
+                  <td>{t}</td>
+                  <td>{effPct(e)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="note">
+            서울 {vm.units.toLocaleString('ko-KR')}개 단지·평형을 같은 법정동({vm.dongs}곳) 안에서 비교해 구한 평균적인 차이입니다. 원인과 결과가
+            아니라 함께 나타나는 가격 차이입니다.
+          </p>
+        </details>
+      )}
+      <p className="note">
+        정확도: 이 방법으로 단지마다 자기 단지를 빼고 맞혀 보면 오차가 가운데 {Math.round(vm.accuracy.median * 100)}%
+        {acc ? `(최근 12개월 거래 ${acc[0]}인 단지 ${Math.round(acc[1] * 100)}%)` : ''}입니다. 동·층·향·조망·브랜드·관리 상태·재건축 기대·학교
+        배정·대지 지분은 넣지 못했습니다. 호가가 아니라 실거래로 만든 추정치이며 사거나 피하라는 뜻이 아닙니다.
+      </p>
+      {br && bt && (
+        <>
+          <p className="note">
+            과거 검증: 이 단지가 든 구간({br.labels[sel ?? 0]})의 &quot;과거 검증 반영&quot; 점수는{' '}
+            {sel != null ? Math.round(evidencePoints(br.used[sel], scale)) : 50}점입니다.
+          </p>
+          <BucketTable br={br} scale={scale} regimes={bt.regimes} dates={bt.dates} sel={sel} />
+        </>
+      )}
+    </>
+  );
+}

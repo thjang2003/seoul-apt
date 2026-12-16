@@ -7,7 +7,7 @@ import { ListPage } from './components/ListPage';
 import { loadBacktest, loadList, loadMeta } from './lib/data';
 import { affordability, affordabilityWithLoan, filterUnits, matchRange, matchUnits, sortMatches, withScores } from './lib/recommend';
 import { parseHash, type Route } from './lib/route';
-import { scoreUnits, settingsFor } from './lib/score';
+import { balanceOf, scoreUnits, settingsFor } from './lib/score';
 import { SAMPLE, loadInputs, saveInputs, type Inputs } from './lib/storage';
 import type { Backtest, ListFile, Meta, Unit } from './lib/types';
 
@@ -39,7 +39,7 @@ export default function App() {
 
   useEffect(() => {
     loadMeta().then(setMeta, (e: unknown) => setMetaErr(String(e)));
-    // 검증 요약은 기준 옆 한 줄 설명에만 쓴다. 못 받아도 점수는 계산한다
+    // 검증 요약은 기준 옆 설명과 "과거 검증 반영" 점수에 쓴다. 못 받으면 과거 검증 반영 점수는 모두 50점이 된다
     loadBacktest().then(setBt, () => setBt(null));
   }, []);
 
@@ -108,9 +108,14 @@ export default function App() {
     if (!meta || !afford) return [];
     return inp.mode === 'price' ? matchRange(filtered, inp.pmin, inp.pmax) : matchUnits(filtered, afford, meta.costs);
   }, [meta, afford, filtered, inp.mode, inp.pmin, inp.pmax]);
+  const bal = meta ? balanceOf(meta.score, inp.bal) : 0.5;
+  const smode = inp.smode;
   const scored = useMemo(
-    () => (meta && set ? withScores(cands, scoreUnits(cands.map((m) => m.u), meta.score, set, year)) : cands),
-    [cands, meta, set, year],
+    () =>
+      meta && set
+        ? withScores(cands, scoreUnits(cands.map((m) => m.u), meta.score, set, year, { bal, mode: smode, bt }))
+        : cands,
+    [cands, meta, set, year, bal, smode, bt],
   );
   const matches = useMemo(() => sortMatches(scored, inp.sort), [scored, inp.sort]);
   const pending = inp.gus.filter((c) => !files[c] && !errs[c]);
@@ -172,6 +177,7 @@ export default function App() {
         rank={mi >= 0 ? 1 + matches.filter((m) => m.score != null && m.score > (matches[mi].score ?? -1)).length : 0}
         total={matches.length}
         set={set}
+        bt={bt}
       />
     );
   } else {
