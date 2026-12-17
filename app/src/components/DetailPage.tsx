@@ -10,7 +10,7 @@ import { isSolo, priceOf, type Match } from '../lib/recommend';
 import { balanceOf, critName, critText, evidenceSetting, groupOf, PRICE_GROUP, signalOf, type CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
 import type { Backtest, ComplexInfo, DetailUnit, LocationInfo, Meta, SoloInfo, Unit } from '../lib/types';
-import { BAND_NAMES, valueBand, vrPct } from '../lib/value';
+import { BAND_NAMES, valueBand, valueHidden, vrPct } from '../lib/value';
 import { CagrBars } from './CagrBars';
 import { ComplexSection } from './ComplexSection';
 import { LocationSection } from './LocationSection';
@@ -230,7 +230,9 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                   sub={
                     unit.vr != null && vband && unit.ve != null
                       ? `${BAND_NAMES[vband]} · 같은 조건 예상 ${eok(unit.ve)}`
-                      : '예상 가격 계산 안 함'
+                      : valueHidden(unit.hh, meta.value)
+                        ? '세대수 정보가 없어 싣지 않음'
+                        : '예상 가격 계산 안 함'
                   }
                   flag={vband === 'vlow' ? '이유 확인' : undefined}
                 />
@@ -377,7 +379,11 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                                         : `${c.labels[set[pt.key].dir]} 높은 점수`}
                                   </small>
                                 </td>
-                                <td>{critText(c, pt.v)}</td>
+                                <td>
+                                  {pt.key === 'vr' && pt.v == null && valueHidden(unit.hh, meta.value)
+                                    ? '싣지 않음(세대수 모름)'
+                                    : critText(c, pt.v)}
+                                </td>
                                 <td>{Math.round(pt.s)}</td>
                                 <td>{meta.score.weight_labels[pt.w]}</td>
                               </tr>

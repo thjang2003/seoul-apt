@@ -281,6 +281,9 @@ def export_all(
                 sl[r["apt_id"]] = _solo_detail(so)
             key = (r["apt_id"], r["area_group"])
             vv = vrows.get((r["apt_id"], str(r["area_group"])))
+            # 세대수를 모르는 단지는 조건 대비 가격·예상 가격·비교표를 싣지 않는다 (v0.23~, vr이 비어 있음)
+            if vv is not None and not np.isfinite(vv["vr"]):
+                vv = None
             list_rows.append({
                 "id": r["apt_id"], "g": r["area_group"], "nm": r["name"], "dong": r["dong"], "b": _i(r["built"]),
                 "n": _i(r["n_recent"]), "med": _i(r["med_recent"]), "ppm": _f(r["ppm_recent"]),
@@ -317,7 +320,7 @@ def export_all(
                 "mh": mh.get(key, []),
                 # 조건 대비 가격의 비교 단위 [단지, 면적 그룹, 거리 m, ㎡당 지금 기준, 조건 보정 배수, 몫]과 구 평균 몫
                 "vc": [[a, g, dm, _f(pp, 1), _f(fa, 3), _f(sh, 3)]
-                       for a, g, dm, pp, fa, sh in vcomps.get((r["apt_id"], str(r["area_group"])), [])],
+                       for a, g, dm, pp, fa, sh in (vcomps.get((r["apt_id"], str(r["area_group"])), []) if vv else [])],
                 "vp": _f(vv["prior"], 3) if vv else None,
             }
         base = {"code": code, "name": region["name"], "as_of": _date(res["as_of"])}
@@ -387,8 +390,12 @@ def export_all(
             "same_group": bool(vcfg.get("same_group", False)), "group_prior": vcfg.get("group_prior"),
             # 비교 단지 최소 세대수 (v0.21~, 없거나 0이면 제한 없음)와 비교에 쓸 수 있는 단위 수
             "comp_min_hh": int(vcfg.get("comp_min_hh") or 0), "comparable_units": vfit.get("comparable_units"),
+            # 세대수를 모르는 단지는 싣지 않음 (v0.23~): 싣지 않은 단위 수. 정확도·비율은 싣는 값으로 내고
+            # 세대수별 오차(by_hh)는 비우기 전 값으로 내서 싣지 않는 까닭(세대수 정보 없음 줄)을 남긴다
+            "hide_unknown_hh": bool(vcfg.get("hide_unknown_hh", False)), "hidden_units": vfit.get("hidden_units", 0),
             "label": vcfg["label"],
-            "accuracy": accuracy(vr, ux["n_recent"], vin.set_index(UNIT)["hh"], vcfg.get("comp_min_hh")),
+            "accuracy": accuracy(vr, ux["n_recent"], vin.set_index(UNIT)["hh"], vcfg.get("comp_min_hh"),
+                                 vr_all=vout["vr_all"]),
             "shares": label_shares(vr, vcfg["label"]),
             "effects": effects(vfit, vcfg, int(pd.Timestamp(res["as_of"]).year)),
             "units": vfit["units"], "dongs": vfit["dongs"],

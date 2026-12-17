@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ValueMeta } from './types';
-import { condText, hhClass, minHh, peerText, sameGroup, valueBand, valueText } from './value';
+import { condText, hhClass, minHh, peerText, sameGroup, unknownErr, valueBand, valueHidden, valueText } from './value';
 
 const LAB = { low: -0.1, high: 0.1, very_low: -0.2, very_high: 0.2 };
 const vm = (same_group?: boolean): ValueMeta => ({
@@ -61,5 +61,42 @@ describe('비교 단지 세대수 기준 (v0.21, 200세대 이상)', () => {
     expect(hhClass(null, v21())).toBe('unknown');
     expect(hhClass(undefined, v21())).toBe('unknown');
     expect(hhClass(0, v21())).toBe('unknown');
+  });
+});
+
+describe('세대수 모르는 단지는 싣지 않음 (v0.23, 2026-12-17 사용자 결정)', () => {
+  const v23 = (hide?: boolean): ValueMeta => ({
+    ...vm(true),
+    comp_min_hh: 200,
+    ...(hide == null ? {} : { hide_unknown_hh: hide, hidden_units: 3237 }),
+    accuracy: {
+      median: 0.092,
+      by_n: [],
+      units: 6837,
+      by_hh: [
+        ['200세대 이상', 0.086, 5319, 'big'],
+        ['200세대 미만', 0.116, 1518, 'small'],
+        ['세대수 정보 없음', 0.19, 3237, 'unknown'],
+      ],
+    },
+  });
+  it('세대수가 없거나 0이면 숨긴 단지', () => {
+    expect(valueHidden(null, v23(true))).toBe(true);
+    expect(valueHidden(undefined, v23(true))).toBe(true);
+    expect(valueHidden(0, v23(true))).toBe(true);
+    expect(valueHidden(Number.NaN, v23(true))).toBe(true);
+  });
+  it('세대수를 알면 작은 단지도 숨기지 않는다', () => {
+    expect(valueHidden(80, v23(true))).toBe(false);
+    expect(valueHidden(1200, v23(true))).toBe(false);
+  });
+  it('숨기지 않은 옛 자료·자료 없음이면 false', () => {
+    expect(valueHidden(null, v23())).toBe(false);
+    expect(valueHidden(null, v23(false))).toBe(false);
+    expect(valueHidden(null, undefined)).toBe(false);
+  });
+  it('세대수 정보 없음 줄의 오차', () => {
+    expect(unknownErr(v23(true))).toBe(0.19);
+    expect(unknownErr(vm(true))).toBeNull();
   });
 });

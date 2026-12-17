@@ -201,3 +201,36 @@ def test_gu_group_average_uses_only_comparable_complexes():
     assert np.expm1(old.loc[("11110-0-0", "114"), "vr"]) > 0.08
     # 작은 단지는 구의 114형 평균(큰 단지)으로 맞혀 많이 낮게 나온다(실제로 30% 싸게 넣음)
     assert np.expm1(out.loc[("11110-11-5", "114"), "vr"]) < -0.2
+
+
+# ---- 세대수를 모르는 단지는 싣지 않음 (v0.23, 2026-12-17 사용자 결정 "세대수 모르면 숨기기") ----
+HIDE = {**HH, "hide_unknown_hh": True}
+
+
+def test_unknown_household_units_are_hidden_but_kept_for_accuracy():
+    u = _units()
+    unknown = u["apt_id"].isin(["11110-5-2", "11110-6-4", "11140-3-3"])
+    u.loc[unknown, "hh"] = np.nan
+    u.loc[u["apt_id"] == "11140-7-1", "hh"] = 0.0  # 세대수 0(정보 없음과 같이 본다)
+    out, comps, fit = condition_value(u, YEAR, HIDE, top=6)
+    gone = u["apt_id"].isin(["11110-5-2", "11110-6-4", "11140-3-3", "11140-7-1"])
+    key = pd.MultiIndex.from_frame(u.loc[gone, ["apt_id", "area_group"]])
+    # 화면에 싣는 값은 비우고, 계산값은 vr_all에 남는다
+    assert out.loc[key, "vr"].isna().all() and np.isfinite(out.loc[key, "vr_all"]).all()
+    assert fit["hidden_units"] == int(gone.sum())
+    # 세대수를 아는 단지(200세대 미만 포함)는 그대로 싣고 값도 숨기지 않을 때와 같다
+    keep = pd.MultiIndex.from_frame(u.loc[~gone, ["apt_id", "area_group"]])
+    plain, _, _ = condition_value(u, YEAR, HH, top=6)
+    assert np.allclose(out.loc[keep, "vr"], plain.loc[keep, "vr"])
+    assert np.allclose(out["vr_all"], plain["vr"])
+    assert (u.loc[~gone, "hh"] < 200).any()
+    # 정확도: 전체·거래 수별은 싣는 값으로, 세대수별은 비우기 전 값으로 내 "세대수 정보 없음" 줄이 남는다
+    hh = u.set_index(["apt_id", "area_group"])["hh"]
+    acc = accuracy(out["vr"], pd.Series(5.0, index=out.index), hh, 200, vr_all=out["vr_all"])
+    assert acc["units"] == int((~gone).sum())
+    rows = {r[3]: r for r in acc["by_hh"]}
+    assert rows["unknown"][2] == int(gone.sum())
+    assert sum(r[2] for r in acc["by_hh"]) == len(out)
+    # 화면 표현 비율은 싣는 단위로만 낸다
+    sh = label_shares(out["vr"], HIDE["label"])
+    assert abs(sum(sh.values()) - 1) < 1e-3

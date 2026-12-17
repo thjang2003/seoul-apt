@@ -22,6 +22,11 @@
 - 1의 조건 계수는 모든 단지로 잰다: 작은 단지의 예상 가격은 큰 단지 시세를 세대수 차이만큼 고친 값이라 작은 단지까지 넣어
   세대수 효과를 재야 한다. 이 단지 자신이 작아도 조건 대비 가격은 계산한다(오차가 커서 화면에 세대수별 오차를 함께 적는다).
 
+세대수를 모르는 단지는 싣지 않는다 (v0.23, 2026-12-17 사용자 결정 "세대수 모르면 숨기기", 설정 hide_unknown_hh):
+- 세대수 정보가 없는 단지는 vr을 비운다(NaN). 계산한 값은 vr_all에 남겨 정확도 표(세대수 정보 없음 줄)에만 쓴다.
+  비교 단지와 규모를 알 수 없어 오차가 표현 경계보다 크기 때문이다. 앱은 값을 보여 주지 않고 점수는 50점(가운데),
+  과거 검증(backtest.py)도 같은 vr을 쓰므로 이런 단지를 뺀다.
+
 주변 단지 j가 예상 가격에 들어가는 몫은 "j의 ㎡당 가격 × exp((이 단지 조건 − j 조건)·β)"이다. 상세 화면에 무게가 큰 비교 단위를
 그대로 보여 준다. 자기 단지를 빼고 맞히므로 vr은 정직한 예측 오차이며, 자료에 없는 차이(동·향·조망·브랜드·관리·재건축 진행 등)가
 모두 여기에 들어간다.
@@ -267,19 +272,31 @@ def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: in
                                  float(math.exp(y[j])), float(math.exp(xb[i] - xb[j])), float(kw[r, jj] / (sw[r] + lam))])
                 comps[(str(u.at[i, "apt_id"]), str(u.at[i, "area_group"]))] = rows
     exp_log = f + xb
+    vr_all = y - exp_log
+    # 세대수를 모르는 단지는 vr을 비운다 (v0.23~, 설정 hide_unknown_hh). 계산값은 vr_all에 남긴다
+    hide = np.zeros(len(u), dtype=bool)
+    if cfg.get("hide_unknown_hh"):
+        hh = pd.to_numeric(u["hh"], errors="coerce").to_numpy(float)
+        hide = ~(np.isfinite(hh) & (hh > 0))
     out = pd.DataFrame({
         "apt_id": u["apt_id"], "area_group": u["area_group"].astype(str),
-        "vr": y - exp_log, "exp_ppm": np.exp(exp_log), "ws": ws, "prior": lam / (ws + lam),
+        "vr": np.where(hide, np.nan, vr_all), "vr_all": vr_all,
+        "exp_ppm": np.exp(exp_log), "ws": ws, "prior": lam / (ws + lam),
     }).set_index(UNIT)
     fit = {"beta": dict(zip(names, map(float, beta))), "groups": groups, "units": int(n), "dongs": int(n_fe),
-           "same_group": same_group, "comparable_units": int(elig.sum())}
+           "same_group": same_group, "comparable_units": int(elig.sum()),
+           "hidden_units": int((hide & np.isfinite(vr_all)).sum())}
     return out, comps, fit
 
 
-def accuracy(vr: pd.Series, n: pd.Series, hh: pd.Series | None = None, min_hh: float | None = None) -> dict:
+def accuracy(vr: pd.Series, n: pd.Series, hh: pd.Series | None = None, min_hh: float | None = None,
+             vr_all: pd.Series | None = None) -> dict:
     """자기 단지를 빼고 맞힌 오차: |지금 기준 ÷ 예상 − 1|의 중위값(전체, 최근 12개월 거래 수별, 세대수별).
-    hh(색인 UNIT, 세대수)와 min_hh를 주면 by_hh에 [이름, 오차 중위, 단위 수, 키]를 [min_hh 이상, 미만, 정보 없음] 순으로 넣는다."""
-    e = (np.exp(vr.astype(float)) - 1).abs()
+    전체·거래 수별은 화면에 싣는 값(vr, 비운 단위는 뺌)으로 낸다.
+    hh(색인 UNIT, 세대수)와 min_hh를 주면 by_hh에 [이름, 오차 중위, 단위 수, 키]를 [min_hh 이상, 미만, 정보 없음] 순으로 넣는다.
+    vr_all(비우기 전 값, v0.23~)을 주면 by_hh는 그 값으로 내서 싣지 않는 세대수 정보 없음 단위의 오차도 남긴다."""
+    vr = vr.astype(float).dropna()
+    e = (np.exp(vr) - 1).abs()
     nn = n.reindex(vr.index).astype(float)
     bins = [(1, 1, "1건"), (2, 2, "2건"), (3, 4, "3~4건"), (5, 9, "5~9건"), (10, 10**9, "10건 이상")]
     by = []
@@ -289,20 +306,22 @@ def accuracy(vr: pd.Series, n: pd.Series, hh: pd.Series | None = None, min_hh: f
             by.append([lab, round(float(e[m].median()), 4), int(m.sum())])
     out = {"median": round(float(e.median()), 4), "by_n": by, "units": int(len(e))}
     if hh is not None and min_hh:
-        h = pd.to_numeric(hh.reindex(vr.index), errors="coerce")
+        va = vr if vr_all is None else vr_all.astype(float).dropna()
+        ea = (np.exp(va) - 1).abs()
+        h = pd.to_numeric(hh.reindex(va.index), errors="coerce")
         mh = int(min_hh)
         rows = []
-        for key, lab, m in (("big", f"{mh:,}세대 이상", h >= mh), ("small", f"{mh:,}세대 미만", h < mh),
-                            ("unknown", "세대수 정보 없음", h.isna())):
+        for key, lab, m in (("big", f"{mh:,}세대 이상", h >= mh), ("small", f"{mh:,}세대 미만", (h > 0) & (h < mh)),
+                            ("unknown", "세대수 정보 없음", h.isna() | (h <= 0))):
             if m.any():
-                rows.append([lab, round(float(e[m].median()), 4), int(m.sum()), key])
+                rows.append([lab, round(float(ea[m].median()), 4), int(m.sum()), key])
         out["by_hh"] = rows
     return out
 
 
 def label_shares(vr: pd.Series, lab: dict) -> dict:
-    """화면 표현 구간별 단위 비율 (많이 낮음·낮은 편·비슷함·높은 편·많이 높음)."""
-    p = np.exp(vr.astype(float)) - 1
+    """화면 표현 구간별 단위 비율 (많이 낮음·낮은 편·비슷함·높은 편·많이 높음). 비운 단위(NaN)는 뺀다."""
+    p = np.exp(vr.astype(float).dropna()) - 1
     cuts = [-np.inf, lab["very_low"], lab["low"], lab["high"], lab["very_high"], np.inf]
     names = ["많이 낮음", "낮은 편", "비슷함", "높은 편", "많이 높음"]
     c = pd.cut(p, cuts, right=False, labels=names).value_counts(normalize=True)

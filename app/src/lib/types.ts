@@ -431,12 +431,17 @@ export interface ValueMeta {
   comp_min_hh?: number;
   /** 비교에 쓸 수 있는 단위(단지 × 평형) 수 (v0.21~) */
   comparable_units?: number;
+  /** 세대수를 모르는 단지는 조건 대비 가격을 싣지 않음 (v0.23~, 2026-12-17 사용자 결정 "세대수 모르면 숨기기") */
+  hide_unknown_hh?: boolean;
+  /** 그래서 싣지 않은 단위(단지 × 평형) 수 (v0.23~) */
+  hidden_units?: number;
   weight_cap: number;
   comparables: number;
   /** 표현 경계: very_low 미만 많이 낮음, low 미만 낮은 편, high 이상 높은 편, very_high 이상 많이 높음 */
   label: { low: number; high: number; very_low: number; very_high: number };
   /** 자기 단지를 빼고 맞힌 오차 |지금 ÷ 예상 − 1|의 중위값, [최근 12개월 거래 수 구간, 중위 오차, 단위 수].
-   * by_hh(v0.21~): [세대수 구간 이름, 중위 오차, 단위 수, 'big'(최소 세대수 이상) | 'small'(미만) | 'unknown'(정보 없음)] */
+   * by_hh(v0.21~): [세대수 구간 이름, 중위 오차, 단위 수, 'big'(최소 세대수 이상) | 'small'(미만) | 'unknown'(정보 없음)].
+   * v0.23~: median·by_n·units는 싣는 값만으로 내고, by_hh는 싣지 않는 세대수 정보 없음 단위도 넣는다 */
   accuracy: { median: number; by_n: [string, number, number][]; units: number; by_hh?: [string, number, number, HhClass][] };
   shares: Record<string, number>;
   /** 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 [설명, 배수 − 1] */

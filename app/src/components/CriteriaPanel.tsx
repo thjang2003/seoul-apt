@@ -167,6 +167,8 @@ export function CriteriaPanel({ meta, set, saved, bt, onChange, bal, smode, onOp
                   값)보다 낮으면 −, 높으면 +입니다. ±{Math.round(meta.value.label.high * 100)}% 안은 &quot;비슷함&quot;으로 봅니다.
                   동·향·조망·브랜드·관리 상태·재건축 기대처럼 넣지 못한 조건 때문에 자기 단지를 빼고 맞혀 본 오차가 가운데{' '}
                   {Math.round(meta.value.accuracy.median * 100)}%입니다.
+                  {meta.value.hide_unknown_hh &&
+                    ` 세대수 정보가 없는 단지는 비교 단지와 규모를 알 수 없어(오차가 더 큼) 값을 싣지 않고, ${ev ? '이 기준을 "자료 없음" 구간의 과거 기록으로 매깁니다' : `이 기준을 가운데(${cfg.missing_percentile}점)로 둡니다`}.`}
                   {c.hold && s.dir === 'low' && c.hold.low != null && !ev && (
                     <>
                       {' '}

@@ -2,11 +2,12 @@
 // 예상에 쓴 주변 단지와 몫, 조건 보정 기준, 정확도와 한계, 구간별 과거 검증. 방법은 docs/value.md.
 // v0.20~: 같은 평형(면적 그룹) 단지끼리만 비교한다(meta.value.same_group, 2026-12-17 사용자 요청).
 // v0.21~: 비교 단지는 세대수가 meta.value.comp_min_hh(200) 이상인 단지만 쓴다(2026-12-17 사용자 요청). 이 단지가 작으면 따로 알린다.
+// v0.23~: 세대수를 모르는 단지는 값을 싣지 않고 까닭을 적는다(meta.value.hide_unknown_hh, 2026-12-17 사용자 결정).
 import { MINUS, num, won } from '../lib/format';
 import { priceOf } from '../lib/recommend';
 import { bucketOf, evidencePoints } from '../lib/score';
 import type { Backtest, DetailUnit, Meta, Unit } from '../lib/types';
-import { BAND_NAMES, condText, hhClass, minHh, sameGroup, valueBand, vrPct } from '../lib/value';
+import { BAND_NAMES, condText, hhClass, minHh, sameGroup, unknownErr, valueBand, valueHidden, vrPct } from '../lib/value';
 import { BucketTable } from './BucketTable';
 
 interface Props {
@@ -39,6 +40,23 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
   const h2 = <h2 className={gap ? 'gap' : undefined}>조건 대비 가격</h2>;
   const v = unit.vr;
   const band = valueBand(v, vm.label);
+  if (v == null && valueHidden(unit.hh, vm)) {
+    const mh0 = minHh(vm);
+    const ue = unknownErr(vm);
+    return (
+      <>
+        {h2}
+        <p className="note">
+          이 단지는 세대수 정보가 없어(공동주택 단지 정보에 없는 작은 단지가 대부분) 조건 대비 가격을 싣지 않습니다. 예상 가격은{' '}
+          {mh0 ? `${mh0.toLocaleString('ko-KR')}세대 이상 ` : ''}
+          {sameGroup(vm) ? '같은 평형 ' : ''}단지 시세로 맞히는데, 세대수를 모르면 규모 차이를 고칠 수 없어
+          {ue != null ? ` 자기 단지를 빼고 맞힌 오차가 가운데 ${Math.round(ue * 100)}%로` : ' 오차가'} &quot;비슷함&quot; 기준(±
+          {Math.round(vm.label.high * 100)}%)보다 큽니다. 내 기준 점수에서 이 기준은 후보 안 순위로 매길 때 가운데(
+          {meta.score.missing_percentile}점), 과거 검증 반영으로 매길 때 &quot;자료 없음&quot; 구간의 과거 기록으로 매깁니다.
+        </p>
+      </>
+    );
+  }
   if (v == null || band == null || unit.ve == null) {
     return (
       <>

@@ -2,6 +2,7 @@
 // 예상 가격 = 같은 구 주변 단지 중 같은 평형(v0.20~, 가까울수록 무겁게)의 ㎡당 지금 기준 가격을 이 단지 조건(연식·세대수·역·언덕·
 // 초등학교·학원·업무지구)으로 고친 값의 평균 × 기준 면적. 방법은 docs/value.md, 기준값은 meta.value (= config/value.yaml).
 // v0.21~: 비교 단지는 세대수가 meta.value.comp_min_hh(200) 이상인 단지만 쓴다(2026-12-17 사용자 요청).
+// v0.23~: 세대수를 모르는 단지는 조건 대비 가격을 싣지 않는다(meta.value.hide_unknown_hh, 2026-12-17 사용자 결정). 점수는 가운데(50).
 import { MINUS } from './format';
 import type { HhClass, ValueMeta } from './types';
 
@@ -54,6 +55,18 @@ export function hhClass(hh: number | null | undefined, vm: ValueMeta): HhClass |
   if (!m) return null;
   if (hh == null || !Number.isFinite(hh) || hh <= 0) return 'unknown';
   return hh >= m ? 'big' : 'small';
+}
+
+/** 세대수를 몰라 조건 대비 가격을 싣지 않은 단지인지 (v0.23~). 자료가 숨기지 않았으면(옛 자료) false */
+export function valueHidden(hh: number | null | undefined, vm: ValueMeta | undefined): boolean {
+  if (!vm?.hide_unknown_hh) return false;
+  return hh == null || !Number.isFinite(hh) || hh <= 0;
+}
+
+/** 세대수 정보 없음 단지의 맞힌 오차 가운데(by_hh의 unknown 줄). 없으면 null */
+export function unknownErr(vm: ValueMeta): number | null {
+  const r = (vm.accuracy.by_hh ?? []).find((x) => x[3] === 'unknown');
+  return r ? r[1] : null;
 }
 
 /** 보정하는 조건 이름 (짧게). 같은 평형끼리 비교하면 평형은 보정하지 않는다 */
