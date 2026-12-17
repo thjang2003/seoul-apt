@@ -279,6 +279,60 @@ export interface Meta {
   market?: MarketMeta;
   /** 금리·주가 (v0.16~, 한국은행 ECOS 자료를 받았을 때만) */
   macro?: MacroMeta;
+  /** 지하철 노선으로 찾기 (v0.17~, data/ref/line_stations.csv와 단지 좌표가 있을 때만) */
+  lines?: LinesMeta;
+}
+
+/** 지하철 노선 (meta.lines.items, 설정 순서) */
+export interface LineItem {
+  id: string;
+  name: string;
+  /** 노선 색 (노선도 관례, 이름과 함께만 쓴다) */
+  color: string;
+  /** 싣는 역 수 (서울 안이거나 max_m 안에 단지가 있는 역) */
+  ns: number;
+  /** 역에서 max_m 안에 든 단지 수 */
+  nc: number;
+  /** 그 단지가 있는 구 코드 (목록 파일을 받을 구) */
+  gus: string[];
+}
+
+export interface LinesMeta {
+  /** 역에서 직선거리 선택지와 기본값(m) */
+  radius: { options: number[]; default: number };
+  /** 노선 파일에 실은 단지의 최대 직선거리(m) */
+  max_m: number;
+  /** 같은 이름 다른 노선 역이 이 거리 안이면 환승역으로 본다(m) */
+  transfer_max_m: number;
+  items: LineItem[];
+  /** 단지가 없어 고를 수 없는 노선 (환승 표시에 이름·색만 쓴다) */
+  other?: { id: string; name: string; color: string }[];
+  built_at?: string | null;
+  source?: string | null;
+}
+
+/** 노선 파일의 역 (노선 순서) */
+export interface LineStation {
+  /** 역 이름 */
+  n: string;
+  /** 공식 역 번호 (경로 자료에 없으면 null) */
+  no: string | null;
+  /** 갈아탈 수 있는 노선 id */
+  x?: string[];
+  /** 이 역부터 새 구간: f 역에서 갈라짐(k 'b') 또는 이어짐(k 'c'), nm 갈래 이름 */
+  r?: { f: string; k: 'b' | 'c'; nm?: string };
+  /** 순환: 이 역 다음은 lp 역으로 이어진다 */
+  lp?: string;
+  /** [단지 ID, 직선거리 m]: 이 노선에서 이 역이 가장 가까운 단지 (가까운 순) */
+  c: [string, number][];
+}
+
+/** lines/{id}.json */
+export interface LineFile {
+  id: string;
+  name: string;
+  color: string;
+  st: LineStation[];
 }
 
 export type Phase = 'up' | 'mid' | 'down';

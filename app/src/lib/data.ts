@@ -1,5 +1,5 @@
 // 정적 JSON 읽기. 아티팩트처럼 하위 경로에 올려도 되도록 상대 경로로 부른다.
-import type { Backtest, DetailFile, ListFile, Meta, NowCheck } from './types';
+import type { Backtest, DetailFile, LineFile, ListFile, Meta, NowCheck } from './types';
 
 const BASE = './data/';
 
@@ -43,6 +43,7 @@ const backtests = new Map<string, Promise<Backtest>>();
 const nowChecks = new Map<string, Promise<NowCheck>>();
 const lists = new Map<string, Promise<ListFile>>();
 const details = new Map<string, Promise<DetailFile>>();
+const lineFiles = new Map<string, Promise<LineFile>>();
 
 export const loadMeta = () => cached(metas, 'meta', () => fetchJson<Meta>('meta.json'));
 /** 점수 기준 검증 요약 (없어도 앱은 동작한다) */
@@ -52,3 +53,5 @@ export const loadNowCheck = () => cached(nowChecks, 'now', () => fetchJson<NowCh
 export const loadList = (code: string) => cached(lists, code, () => fetchJson<ListFile>(`list/${code}.json`));
 export const loadDetail = (code: string, onProgress?: (bytes: number) => void) =>
   cached(details, code, () => fetchJson<DetailFile>(`detail/${code}.json`, onProgress));
+/** 지하철 노선 파일: 역 순서와 역마다 가까운 단지 (v0.17~) */
+export const loadLine = (id: string) => cached(lineFiles, id, () => fetchJson<LineFile>(`lines/${id}.json`));

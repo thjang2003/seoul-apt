@@ -1,12 +1,14 @@
 // 시작 화면: 찾기 방식(가격대로 찾기 / 내 조건으로 찾기), 가격대·예산·대출 입력, 그 결과(가격 표시와 분포 눈금자),
 // 그 아래 평형·지역·필터. (v0.12: 입력을 결과 위로 옮김 — 넣은 값에 맞춰 아래에 결과가 나오게)
+// 지역은 구로 고르거나 지하철 노선으로 고른다(v0.17: 고른 노선 역에서 직선 반경 안 단지).
 // 내 조건으로 찾기는 대출 금액을 직접 넣거나, 연소득으로 LTV·집값 구간 한도·DSR 중 가장 작은 값을 계산한다.
 import { useEffect, useMemo, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { eok, groupPyeong, groupRange, pct, rangeText, won } from '../lib/format';
+import { meters, radiusOf } from '../lib/lines';
 import { termYears } from '../lib/loan';
 import { rateCases, type Afford, type Match, type Mode } from '../lib/recommend';
-import type { Inputs, LoanMode } from '../lib/storage';
+import type { Inputs, LoanMode, Where } from '../lib/storage';
 import type { PriceRange } from '../lib/rangeDrag';
 import type { Meta, RateType, Unit } from '../lib/types';
 import { BudgetScale } from './BudgetScale';
@@ -25,6 +27,8 @@ interface Props {
   matches: Match[];
   pending: string[];
   failed: string[];
+  /** 고른 노선 중 자료에 있는 것의 수 (v0.17~) */
+  nLines: number;
 }
 
 export const MODES: [Mode, string][] = [
@@ -35,6 +39,11 @@ export const MODES: [Mode, string][] = [
 const LMODES: [LoanMode, string][] = [
   ['direct', '대출 직접 입력'],
   ['income', '연소득으로 계산'],
+];
+
+const WHERES: [Where, string][] = [
+  ['gu', '구로 고르기'],
+  ['line', '지하철 노선으로'],
 ];
 
 function MoneyField({
@@ -191,7 +200,7 @@ function YearField({ id, label, value, onChange }: { id: string; label: string; 
 
 export { rangeText } from '../lib/format';
 
-export function Home({ meta, inp, update, sample, afford, units, matches, pending, failed }: Props) {
+export function Home({ meta, inp, update, sample, afford, units, matches, pending, failed, nLines }: Props) {
   const costs = meta.costs;
   const lim = costs.acquisition_tax.rural_special_area_over;
   const price = inp.mode === 'price';
@@ -231,6 +240,18 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   const b = shownMax != null && shownMax > 0 ? costBreakdown(shownMax, lim, costs) : null;
   const nComplex = new Set(matches.map((m) => m.u.id)).size;
   const order = meta.regions.map((r) => r.code);
+  // 지하철 노선으로 고르기 (자료에 노선이 있을 때만)
+  const lm = meta.lines;
+  const byLine = inp.where === 'line' && lm != null;
+  const radius = lm ? radiusOf(lm, inp.radius) : inp.radius;
+  const lineIds = lm ? lm.items.map((x) => x.id) : [];
+  const toggleLine = (id: string) => {
+    const set = new Set(inp.lines);
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    update({ lines: lineIds.filter((x) => set.has(x)) });
+  };
+  const area = byLine ? `고른 노선 역 ${meters(radius)} 안` : '선택 지역';
 
   const toggleGu = (c: string) => {
     const set = new Set(inp.gus);
@@ -243,7 +264,8 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   const nFilters = (inp.yearFrom != null || inp.yearTo != null ? 1 : 0) + (inp.hideLow ? 1 : 0);
 
   let why = '';
-  if (!inp.gus.length) why = '희망 지역을 1곳 이상 고르세요.';
+  if (byLine && !nLines) why = '지하철 노선을 1개 이상 고르세요.';
+  else if (!byLine && !inp.gus.length) why = '희망 지역을 1곳 이상 고르세요.';
   else if (price && inp.pmin == null && inp.pmax == null) why = '찾을 가격대를 입력하세요.';
   else if (price && badRange) why = '최대 가격이 최소 가격보다 작습니다. 가격대를 고쳐 주세요.';
   else if (!price && afford.small == null) why = loanOn ? '보유 현금과 연소득을 입력하세요.' : '보유 현금과 대출 가능 금액을 입력하세요.';
@@ -257,7 +279,7 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
           <h1>서울 아파트 예산 맞춤</h1>
           <p className="sub">
             실거래가로 서울 아파트 단지를 찾습니다. 원하는 가격대로 찾거나, 현금과 대출로 부대비용까지 내고 살 수 있는 가격
-            안에서 찾고, 내가 고른 기준으로 순위를 매겨 봅니다. 데이터 기준일 {meta.as_of}.
+            안에서 찾습니다. 지역은 구나 지하철 노선으로 고르고, 내가 고른 기준으로 순위를 매겨 봅니다. 데이터 기준일 {meta.as_of}.
           </p>
         </div>
       </header>
@@ -397,6 +419,12 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
             afford={afford}
             costs={costs}
             loading={pending.length > 0}
+            area={area}
+            emptyCap={
+              byLine
+                ? '지하철 노선을 고르면 그 노선 역 가까이 단지의 지금 기준 가격 분포가 여기에 나옵니다.'
+                : '지역을 고르면 단지별 지금 기준 가격 분포가 여기에 나옵니다.'
+            }
             range={price ? [inp.pmin, inp.pmax] : undefined}
             onRange={
               price
@@ -506,19 +534,71 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
 
           <fieldset>
             <legend>
-              희망 지역 <span className="cnt">{inp.gus.length}곳 선택</span>
+              희망 지역{' '}
+              <span className="cnt">{byLine ? (nLines ? `노선 ${nLines}개 · 역 ${meters(radius)} 안` : '노선을 고르세요') : `${inp.gus.length}곳 선택`}</span>
             </legend>
-            <div className="keys">
-              {meta.regions.map((r) => (
-                <button key={r.code} type="button" className="key" aria-pressed={inp.gus.includes(r.code)} onClick={() => toggleGu(r.code)}>
-                  {r.name}
+            {lm && (
+              <div className="where">
+                <Seg label="지역 고르는 방법" value={byLine ? 'line' : 'gu'} onChange={(v) => update({ where: v })} options={WHERES} />
+              </div>
+            )}
+            {byLine && lm ? (
+              <>
+                <div className="keys wide lines">
+                  {lm.items.map((x) => (
+                    <button
+                      key={x.id}
+                      type="button"
+                      className="key"
+                      aria-pressed={inp.lines.includes(x.id)}
+                      title={`${x.name}: 서울 안이거나 ${meters(lm.max_m)} 안에 단지가 있는 역 ${x.ns}곳`}
+                      onClick={() => toggleLine(x.id)}
+                    >
+                      <span className="lname">
+                        <i className="ldot" style={{ background: x.color }} aria-hidden="true" />
+                        {x.name}
+                      </span>
+                      <small>역 {x.ns}곳</small>
+                    </button>
+                  ))}
+                </div>
+                {inp.lines.length > 0 && (
+                  <button type="button" className="linkbtn" onClick={() => update({ lines: [] })}>
+                    노선 모두 해제
+                  </button>
+                )}
+                <div className="radius">
+                  <span className="lab">역에서 거리 (직선)</span>
+                  <Seg
+                    label="역에서 거리 (직선)"
+                    value={String(radius)}
+                    onChange={(v) => update({ radius: Number(v) })}
+                    options={lm.radius.options.map((r): [string, string] => [String(r), meters(r)])}
+                  />
+                </div>
+                <p className="hint">
+                  고른 노선 역에서 단지(대표 지번 필지 중심)까지 직선거리로 찾습니다. 걷는 길은 이보다 길며, 흔히 역세권이라 부르는
+                  걸어서 10분은 직선 800m로 어림합니다. 한 단지는 노선마다 가장 가까운 역 하나에만 붙고, 노선을 여러 개 고르면 그중
+                  하나라도 가까운 단지가 들어갑니다.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="keys">
+                  {meta.regions.map((r) => (
+                    <button key={r.code} type="button" className="key" aria-pressed={inp.gus.includes(r.code)} onClick={() => toggleGu(r.code)}>
+                      {r.name}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="linkbtn" onClick={() => update({ gus: inp.gus.length === order.length ? [] : order })}>
+                  {inp.gus.length === order.length ? '모두 해제' : '25개 구 모두 선택'}
                 </button>
-              ))}
-            </div>
-            <button type="button" className="linkbtn" onClick={() => update({ gus: inp.gus.length === order.length ? [] : order })}>
-              {inp.gus.length === order.length ? '모두 해제' : '25개 구 모두 선택'}
-            </button>
-            {failed.length > 0 && <p className="note">일부 구 자료를 불러오지 못했습니다. 새로고침해 보세요.</p>}
+              </>
+            )}
+            {failed.length > 0 && (
+              <p className="note">일부 {byLine ? '노선·구' : '구'} 자료를 불러오지 못했습니다. 새로고침해 보세요.</p>
+            )}
           </fieldset>
 
           <details className="opts" open={nFilters > 0}>

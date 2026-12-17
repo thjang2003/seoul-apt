@@ -5,6 +5,7 @@
 - list/{구코드}.json    목록 화면용 단위 요약 (구를 고를 때마다 그 구 파일만 읽는다)
 - detail/{구코드}.json  상세 화면용 분기·연 시계열, 기간별 중위가, 전고점, 최근 거래 내역,
                        단지 정보(cx: 공동주택 단지 정보와 연결된 단지만 — 세대수·동수·사용승인일·주차 등)
+- lines/{노선id}.json   지하철 노선으로 찾기: 역 순서·구간·환승과 역마다 가까운 단지·직선거리 (v0.17~)
 
 키 이름은 파일 크기를 줄이려고 짧게 썼고, 뜻은 docs/data_schema.md에 적어 두었다.
 """
@@ -19,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from .commute import load_commute
+from .lines import line_files, lines_config, load_line_stations, usable_stations
 from .location import REF_DIR, load_location
 from .macro import COLS as MACRO_COLS, hike_periods, load_macro, macro_config, window_means, yearly_macro
 from .school_zone import load_school_zone
@@ -177,7 +179,7 @@ def export_all(
     vout, vcomps, vfit = condition_value(vin, int(pd.Timestamp(res["as_of"]).year), vcfg, top=int(vcfg["comparables"]))
     vrows = vout.to_dict("index")
 
-    for sub in ("list", "detail"):
+    for sub in ("list", "detail", "lines"):
         shutil.rmtree(out_dir / sub, ignore_errors=True)
 
     # 시계열·거래 내역을 단위별 리스트로 모은다
@@ -353,6 +355,20 @@ def export_all(
         macro = _macro_meta(mk, ref_meta)
         if macro:
             meta["macro"] = macro
+    # 지하철 노선으로 찾기 (data/ref/line_stations.csv, scripts/build_lines_v1.py, v0.17~): 노선마다 역 순서와
+    # 역마다 가장 가까운 단지(그 노선에서 가장 가까운 역에만 붙임, 직선 max_m 안). 표나 단지 좌표가 없으면 싣지 않는다
+    order = load_line_stations()
+    if order is not None and loc_rows:
+        lcfg = lines_config()
+        listed = set(units["apt_id"])
+        cxy = loc_df[loc_df["id"].isin(listed)].dropna(subset=["lat", "lon"])[["id", "lat", "lon"]]
+        gu_of = {str(k): str(v) for k, v in units.drop_duplicates("apt_id").set_index("apt_id")["sgg_cd"].items()}
+        lfiles, lmeta = line_files(order, usable_stations(), cxy, gu_of, lcfg)
+        for lid, obj in lfiles.items():
+            sizes[f"lines/{lid}.json"] = _dump(out_dir / "lines" / f"{lid}.json", obj)
+        if lfiles:
+            meta["lines"] = {**lmeta, "built_at": ref_meta.get("lines", {}).get("built_at"),
+                             "source": ref_meta.get("lines", {}).get("source")}
     sizes["meta.json"] = _dump(out_dir / "meta.json", meta)
     return sizes
 

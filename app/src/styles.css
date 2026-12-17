@@ -277,6 +277,54 @@ details.crit > .note { max-width: 80ch; }
 }
 .empty h2 { margin-bottom: 8px; }
 
+/* 지하철 노선으로 찾기 (v0.17): 노선 색은 노선도 관례를 따르고 늘 이름과 함께 쓴다 */
+.ldot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--lc, var(--ink2)); flex: none; margin-right: 6px; }
+.key[aria-pressed='true'] .ldot { box-shadow: 0 0 0 2px var(--face); }
+.keys.lines { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.lname { display: inline-flex; align-items: center; }
+.where { margin-bottom: 12px; }
+.where .seg { display: flex; width: 100%; max-width: 440px; }
+.where .seg button { flex: 1; min-width: 0; padding: 0 8px; }
+.radius { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; }
+.radius .lab { font-size: 15px; font-weight: 600; }
+.lview { display: inline-flex; align-items: center; gap: 10px; }
+.lview > span { font-size: 16px; }
+.lblock + .lblock { margin-top: 36px; }
+.lhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 22px; padding-bottom: 10px; border-bottom: 3px solid var(--lc); }
+.lhead .ldot { width: 16px; height: 16px; margin-right: 0; }
+.lhead .cnt { font-size: 14px; font-weight: 400; color: var(--ink2); }
+/* 역 순서: 왼쪽에 노선 색 세로줄, 역마다 동그라미. 후보 없는 역은 작은 동그라미, 갈라짐·이어짐 표시 구간은 점선 */
+.stations { list-style: none; margin: 0; padding: 0; }
+.stations > li { position: relative; padding-left: 30px; }
+.stations > li::before { content: ''; position: absolute; left: 7px; top: 0; bottom: 0; width: 4px; background: var(--lc); }
+.stations > li:first-child::before { top: 20px; }
+.stations > li:last-child::before { bottom: auto; height: 28px; }
+.stations > .st::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 19px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--face);
+  border: 3px solid var(--lc);
+}
+.stations > .st.none::after { left: 4px; top: 14px; width: 10px; height: 10px; border-width: 2px; }
+.stations > .srun::before { background: repeating-linear-gradient(to bottom, var(--lc) 0 4px, transparent 4px 8px); }
+.st { padding-block: 14px 4px; }
+.st.none { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding-block: 9px; }
+.shead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 6px; }
+.sname { font-size: 18px; font-weight: 600; line-height: 1.35; }
+.st.none .sname { font-size: 14px; font-weight: 400; color: var(--ink2); }
+.snote { font-size: 13px; color: var(--ink2); }
+.xfer { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 13px; color: var(--ink2); }
+.xl { display: inline-flex; align-items: center; color: var(--ink); }
+.xl .ldot { width: 9px; height: 9px; margin-right: 3px; }
+.srun { font-size: 13px; font-weight: 600; color: var(--ink2); padding-block: 12px 2px; }
+.st .rows li:last-child .row { border-bottom: 0; }
+.st .smore { min-height: 40px; margin-bottom: 6px; }
+
 /* 상세 */
 .figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; }
 .fig.wide { grid-column: 1 / -1; }
@@ -435,4 +483,6 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .vc-t tr.self td { font-weight: 600; }
 .subsc { font-size: 13px; color: var(--ink2); white-space: nowrap; flex-shrink: 0; }
 .r4 { margin-top: 4px; }
+/* 표시가 여러 개면 좁은 화면(노선 역 순서 보기 등)에서 줄을 바꾼다 (v0.17) */
+.r4 .badge { white-space: normal; }
 .score-tbl tr.grp th { color: var(--ink); font-weight: 600; font-size: 14px; padding-top: 14px; }

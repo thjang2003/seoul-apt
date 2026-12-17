@@ -40,6 +40,10 @@ interface Props {
   onRange?: (r: PriceRange) => void;
   /** 끄는 동안·미끄러지는 동안 보여 줄 가격대(끝나면 null). 판독부 숫자를 함께 움직이려고 */
   onDraft?: (r: PriceRange | null) => void;
+  /** 후보 범위 이름 (기본 "선택 지역", 노선으로 찾기는 "고른 노선 역 800m 안", v0.17~) */
+  area?: string;
+  /** 아직 고르지 않았을 때 안내 */
+  emptyCap?: string;
 }
 
 /** 아래쪽은 각지고 위쪽 모서리만 둥근 막대 */
@@ -102,7 +106,17 @@ interface Drag {
   last: [number, number];
 }
 
-export function BudgetScale({ units, afford, costs, loading, range, onRange, onDraft }: Props) {
+export function BudgetScale({
+  units,
+  afford,
+  costs,
+  loading,
+  range,
+  onRange,
+  onDraft,
+  area = '선택 지역',
+  emptyCap = '지역을 고르면 단지별 지금 기준 가격 분포가 여기에 나옵니다.',
+}: Props) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hov, setHov] = useState<number | null>(null);
   const [draft, setDraft] = useState<[number, number] | null>(null); // 끄는 중, 간격에 맞춘 값
@@ -275,7 +289,7 @@ export function BudgetScale({ units, afford, costs, loading, range, onRange, onD
 
   let cap: string;
   if (loading) cap = '단지 자료를 불러오는 중…';
-  else if (units.length === 0) cap = '지역을 고르면 단지별 지금 기준 가격 분포가 여기에 나옵니다.';
+  else if (units.length === 0) cap = emptyCap;
   else if (draft) cap = `${rangeText(lo, hi)} · ${inLabel} ${nOk}개. 손을 떼면 목록이 바뀝니다.`;
   else if (hov != null && hov * bw < Dv)
     cap = `${eok(hov * bw)}~${eok((hov + 1) * bw)}: ${ok[hov] + no[hov]}개 중 ${inLabel} ${ok[hov]}개`;
@@ -320,8 +334,8 @@ export function BudgetScale({ units, afford, costs, loading, range, onRange, onD
           role="group"
           aria-label={
             range
-              ? `가격대 ${rangeText(lo, hi)}. 선택 지역 단지·면적 ${units.length}개 중 ${nOk}개가 가격대 안입니다.`
-              : `매수 가능 최대 가격 ${eok(afford.small)}. 선택 지역 단지·면적 ${units.length}개 중 ${nOk}개가 예산 안입니다.`
+              ? `가격대 ${rangeText(lo, hi)}. ${area} 단지·면적 ${units.length}개 중 ${nOk}개가 가격대 안입니다.`
+              : `매수 가능 최대 가격 ${eok(afford.small)}. ${area} 단지·면적 ${units.length}개 중 ${nOk}개가 예산 안입니다.`
           }
           onPointerDown={onDown}
           onPointerMove={onMove}

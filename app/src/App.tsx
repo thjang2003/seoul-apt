@@ -4,12 +4,13 @@ import { DetailPage } from './components/DetailPage';
 import { Footer } from './components/Footer';
 import { Home } from './components/Home';
 import { ListPage } from './components/ListPage';
-import { loadBacktest, loadList, loadMeta } from './lib/data';
+import { loadBacktest, loadLine, loadList, loadMeta } from './lib/data';
+import { nearMap, radiusOf, selectedLines } from './lib/lines';
 import { affordability, affordabilityWithLoan, filterUnits, matchRange, matchUnits, sortMatches, withScores } from './lib/recommend';
 import { parseHash, type Route } from './lib/route';
 import { balanceOf, scoreUnits, settingsFor } from './lib/score';
 import { SAMPLE, loadInputs, saveInputs, type Inputs } from './lib/storage';
-import type { Backtest, ListFile, Meta, Unit } from './lib/types';
+import type { Backtest, LineFile, ListFile, Meta, Unit } from './lib/types';
 
 const PAGE = 30;
 
@@ -34,6 +35,11 @@ export default function App() {
   const [shown, setShown] = useState(PAGE);
   const [files, setFiles] = useState<Record<string, ListFile>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
+  // 지하철 노선 파일 (v0.17~): 노선 id → 파일·오류
+  const [lfiles, setLfiles] = useState<Record<string, LineFile>>({});
+  const [lerrs, setLerrs] = useState<Record<string, string>>({});
+  // 노선 역 순서 보기에서 펼친 역 ("노선id|역 이름")
+  const [openSt, setOpenSt] = useState<ReadonlySet<string>>(new Set());
   const listY = useRef(0);
   const prev = useRef<Route>(route);
 
@@ -62,8 +68,38 @@ export default function App() {
     if (!sample) saveInputs(inp);
   }, [inp, sample]);
 
-  const needGus = route.name === 'apt' && !inp.gus.includes(route.gu) ? [...inp.gus, route.gu] : inp.gus;
+  // 노선으로 찾기: 고른 노선(자료에 있는 것만)과 그 노선 역 가까이에 단지가 있는 구
+  // (노선 자료가 없는 옛 자료면 구로 찾는다. meta를 받기 전에는 어느 쪽인지 몰라 구 목록을 받지 않는다)
+  const wantLine = inp.where === 'line';
+  const byLine = wantLine && meta?.lines != null;
+  const lineSel = useMemo(() => (byLine ? selectedLines(meta?.lines, inp.lines) : []), [byLine, meta, inp.lines]);
+  const radius = meta?.lines ? radiusOf(meta.lines, inp.radius) : inp.radius;
+  const areaGus = useMemo(() => {
+    if (!wantLine) return inp.gus;
+    if (!meta) return [];
+    if (!byLine) return inp.gus;
+    const set = new Set(lineSel.flatMap((x) => x.gus));
+    return meta.regions.map((r) => r.code).filter((c) => set.has(c));
+  }, [wantLine, byLine, lineSel, inp.gus, meta]);
+  const needGus = route.name === 'apt' && !areaGus.includes(route.gu) ? [...areaGus, route.gu] : areaGus;
   const needKey = needGus.join(',');
+  const lineKey = lineSel.map((x) => x.id).join(',');
+  useEffect(() => {
+    let live = true;
+    for (const id of lineKey ? lineKey.split(',') : []) {
+      loadLine(id).then(
+        (f) => {
+          if (live) setLfiles((p) => (p[id] ? p : { ...p, [id]: f }));
+        },
+        (e: unknown) => {
+          if (live) setLerrs((p) => ({ ...p, [id]: String(e) }));
+        },
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [lineKey]);
   useEffect(() => {
     let live = true;
     for (const c of needKey ? needKey.split(',') : []) {
@@ -86,6 +122,7 @@ export default function App() {
     // 찾기 방식만 바꾸면 예시 입력값 표시는 그대로 둔다
     if (!(Object.keys(p).length === 1 && 'mode' in p)) setSample(false);
     setShown(PAGE);
+    setOpenSt(new Set());
     listY.current = 0;
   };
 
@@ -99,7 +136,13 @@ export default function App() {
     }
     return affordability(cash + loan, meta.costs);
   }, [meta, cash, loan, lmode, income, debt, rate, rtype, years, first]);
-  const selUnits = useMemo(() => inp.gus.flatMap((c) => (files[c] ? unitsOf(files[c]) : [])), [inp.gus, files]);
+  // 노선으로 찾기는 고른 노선 역 반경 안 단지만 (한 단지는 노선마다 가장 가까운 역 하나에 붙는다)
+  const lineFiles = useMemo(() => lineSel.map((x) => lfiles[x.id]).filter((f): f is LineFile => f != null), [lineSel, lfiles]);
+  const near = useMemo(() => (byLine ? nearMap(lineFiles, radius) : null), [byLine, lineFiles, radius]);
+  const selUnits = useMemo(() => {
+    const us = areaGus.flatMap((c) => (files[c] ? unitsOf(files[c]) : []));
+    return near ? us.filter((u) => near.has(u.id)) : us;
+  }, [areaGus, files, near]);
   const filtered = useMemo(() => filterUnits(selUnits, inp), [selUnits, inp]);
   const set = useMemo(() => (meta ? settingsFor(meta.score, inp.crit) : null), [meta, inp.crit]);
   const year = meta ? Number(meta.as_of.slice(0, 4)) : 0;
@@ -118,8 +161,11 @@ export default function App() {
     [cands, meta, set, year, bal, smode, bt],
   );
   const matches = useMemo(() => sortMatches(scored, inp.sort), [scored, inp.sort]);
-  const pending = inp.gus.filter((c) => !files[c] && !errs[c]);
-  const failed = inp.gus.filter((c) => errs[c]);
+  const pending = [
+    ...areaGus.filter((c) => !files[c] && !errs[c]),
+    ...lineSel.filter((x) => !lfiles[x.id] && !lerrs[x.id]).map((x) => 'line:' + x.id),
+  ];
+  const failed = [...areaGus.filter((c) => errs[c]), ...lineSel.filter((x) => lerrs[x.id]).map((x) => 'line:' + x.id)];
 
   if (metaErr) {
     return (
@@ -157,6 +203,16 @@ export default function App() {
         pending={pending}
         set={set}
         bt={bt}
+        lines={byLine ? { sel: lineSel, files: lineFiles, near: near ?? new Map(), radius } : null}
+        openSt={openSt}
+        toggleSt={(k) =>
+          setOpenSt((o) => {
+            const n = new Set(o);
+            if (n.has(k)) n.delete(k);
+            else n.add(k);
+            return n;
+          })
+        }
       />
     );
   } else if (route.name === 'apt') {
@@ -192,6 +248,7 @@ export default function App() {
         matches={matches}
         pending={pending}
         failed={failed}
+        nLines={lineSel.length}
       />
     );
   }

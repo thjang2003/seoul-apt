@@ -31,6 +31,7 @@
 | `commute` | 업무지구 접근성(있을 때만, v0.10~, `docs/commute.md`): `source` 지하철 시간 출처, `search_dt` 검색 일시, `stations`·`stations_with_times` 역 수와 네 업무지구 시간이 모두 있는 역 수, `complexes` 값이 있는 단지 수, `destinations` 업무지구 `[{key, name, stations, weight}]`, `walk_m_per_min`·`first_wait_min`·`search_m`·`full_min`·`zero_min` 계산 기준(`config/commute.yaml`), `median_min` 업무지구별 시간 중위값(분) |
 | `market` | 서울 시장 흐름과 시장 흐름별 과거 기록 기준(v0.16~, `config/market.yaml`, `docs/market.md`): `max_years` 본 해 수, `min_units` 서울·구 변화를 낼 최소 단위 수, `clip` 해마다 차이를 자르는 크기, `min_years` 상승기 탄력·약세기 방어력을 낼 최소 해 수, `phase` 흐름 기준 `{strong, weak, labels: {up, mid, down}}`, `years` 해마다 `[k, 창 시작일, 창 끝일, 서울 같은 단지 기준 변화(창 k+1 → 창 k), 비교 단위 수, 흐름(up/mid/down/null)]`(k 오름차순), `gu` 구별 `{구코드: [[k, 같은 단지 기준 변화(단위가 적으면 null), 단위 수], ...]}`, `coverage` 목록 단위 수와 `mu`·`mw` 값이 있는 단위 수 |
 | `macro` | 금리·주가(있을 때만, v0.16~, 한국은행 ECOS, `scripts/collect_macro_v1.py`): `source`, `fetched_at` 수집 시각, `series` 계열별 `{name, unit, table, stat, item, first, last, months}`, `min_months` 창 평균을 낼 최소 달 수, `dims` 나눠 보기 이름·묶음(`config/macro.yaml`), `years` 해마다 `{k, base_rate·mortgage_rate·ktb3·kospi: [창 평균, 앞 창 대비 변화(코스피는 비율, 금리는 %p)]}`, `hikes` 기준금리를 올리던 기간 `[[첫 인상 달, 마지막 인상 달], ...]`("YYYY-MM") |
+| `lines` | 지하철 노선으로 찾기(있을 때만, v0.17~, `config/lines.yaml`, `docs/lines.md`): `radius` 역에서 직선거리 선택지 `{options, default}`(m), `max_m` 노선 파일에 실은 단지의 최대 직선거리(m), `transfer_max_m` 같은 이름 다른 노선 역을 환승역으로 보는 거리(m), `items` 고를 수 있는 노선(설정 순서) `[{id, name, color, ns 실린 역 수, nc max_m 안 단지 수, gus 그 단지가 있는 구 코드}]`, `other` 단지가 없어 고를 수 없는 노선 `[{id, name, color}]`(환승 표시용), `built_at`·`source` 역 순서 표를 만든 시각과 출처 |
 | `value` | 조건 대비 가격(있을 때만, v0.15~, `docs/value.md`): `bandwidth_m`·`same_gu_only`·`gu_prior`·`weight_cap`·`comparables` 계산 기준(`config/value.yaml`), `label` 화면 표현 경계 `{low, high, very_low, very_high}`, `accuracy` 자기 단지를 빼고 맞힌 오차 `{median, by_n: [[거래 수 구간, 오차 중위, 단위 수], ...], units}`, `shares` 표현별 단위 비율, `effects` 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 `[[설명, 배수 − 1], ...]`, `units`·`dongs` 회귀에 쓴 단위·법정동 수 |
 
 ## list/{구코드}.json — 목록
@@ -115,6 +116,19 @@
 | `an`, `ab` | 반경 안 학원·교습소 수, 그 학원이 든 건물 수 (학원 건물 좌표를 받은 뒤) |
 | `cw` | 업무지구별 시간 `{key: [분, 출발역, 걷기 분, 환승 수]}` (경로 시간표를 받은 뒤) |
 | `cr` | 업무지구 접근성 원값 (목록 `cm`과 같음) |
+
+## lines/{노선id}.json — 지하철 노선으로 찾기 (v0.17~)
+
+`{id, name, color, st: [...]}`. `st`는 노선 역을 역 순서대로 적은 것이다(서울 안이거나 `max_m` 안에 단지가 있는 역만, 순서와 구간은 `data/ref/line_stations.csv`, 설명은 `docs/lines.md`).
+
+| 키 | 뜻 |
+|---|---|
+| `n` | 역 이름 |
+| `no` | 공식 역 번호 (경로 자료에 없으면 null) |
+| `x` | 갈아탈 수 있는 노선 id (같은 이름 다른 노선 역이 `transfer_max_m` 안, 설정 순서). 없으면 키 없음 |
+| `r` | 이 역부터 새 구간: `{f: 갈라지거나 이어지는 역, k: 'b' 갈라짐 / 'c' 이어짐, nm: 갈래 이름(있을 때)}`. 실린 첫 역에는 달지 않는다 |
+| `lp` | 순환: 이 역 다음은 `lp` 역으로 이어진다 |
+| `c` | `[[단지 ID, 직선거리 m], ...]` 이 노선에서 이 역이 가장 가까운 단지(`max_m` 안, 가까운 순). 단지 ID는 목록의 `id` |
 
 ## now_check.json — 지금 기준 가격 과거 검증 (v0.8~)
 

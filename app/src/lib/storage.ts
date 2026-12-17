@@ -6,10 +6,24 @@ import type { RateType } from './types';
 /** 대출 금액: 직접 입력(direct) / 연소득으로 계산(income) */
 export type LoanMode = 'direct' | 'income';
 
+/** 지역을 구로 고를지(gu), 지하철 노선으로 고를지(line) (v0.17~) */
+export type Where = 'gu' | 'line';
+
+/** 노선으로 찾을 때 목록 보기: 역 순서(station) / 한 줄로 정렬(flat) */
+export type LineView = 'station' | 'flat';
+
 export interface Inputs extends Filters {
   /** 찾기 방식: 가격대로 찾기 / 내 조건으로 찾기 */
   mode: Mode;
+  /** 지역을 고르는 방법 (v0.17~) */
+  where: Where;
   gus: string[];
+  /** 고른 지하철 노선 id (meta.lines.items, v0.17~) */
+  lines: string[];
+  /** 노선 역에서 직선거리(m). meta.lines.radius.options에 없으면 기본값을 쓴다 */
+  radius: number;
+  /** 노선으로 찾을 때 목록 보기 */
+  lview: LineView;
   /** 보유 현금(만원) */
   cash: number;
   /** 대출 가능 금액(만원, 직접 입력) */
@@ -43,7 +57,11 @@ export interface Inputs extends Filters {
 /** 처음 열었을 때 보여 주는 예시 입력값 (화면에 "예시"라고 표시한다) */
 export const SAMPLE: Inputs = {
   mode: 'budget',
+  where: 'gu',
   gus: ['11290', '11350', '11440'],
+  lines: [],
+  radius: 800,
+  lview: 'station',
   cash: 30000,
   loan: 40000,
   lmode: 'direct',
@@ -104,7 +122,12 @@ export function sanitize(raw: unknown): Inputs | null {
   const r = raw as Record<string, unknown>;
   return {
     mode: r.mode === 'price' ? 'price' : 'budget',
+    where: r.where === 'line' ? 'line' : 'gu',
     gus: strs(r.gus, /^\d{5}$/),
+    // 노선 id가 meta에 있는지는 meta를 받은 뒤 고른 노선을 셀 때 본다
+    lines: strs(r.lines, /^[0-9a-z]{1,6}$/),
+    radius: int(r.radius, 5000) || 800,
+    lview: r.lview === 'flat' ? 'flat' : 'station',
     cash: int(r.cash, 99_999_999) ?? 0,
     loan: int(r.loan, 99_999_999) ?? 0,
     lmode: r.lmode === 'income' ? 'income' : 'direct',
