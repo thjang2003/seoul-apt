@@ -1,6 +1,7 @@
 // 단지 상세: 핵심 수치(지금 기준 가격과 계산 보기, 조건 대비 가격), 가격 추이, 조건 대비 가격(예상 가격·비교 단지),
 // 내 기준 점수(묶음별), 이 가격에 사면, 상승률 비교, 기간별 중위가,
 // 단지 정보(세대수 등), 구 안 상대 위치·비교 단지, 시장 흐름별 과거 기록(v0.16~), 전세가율(과거 포함), 최근 거래.
+// v0.27~: 소제목마다 접기·펼치기 버튼(Fold), 머리말에 모두 접기·펼치기. 접은 항목은 이 기기에 기억한다(lib/folds.ts).
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { loadDetail } from '../lib/data';
@@ -19,6 +20,7 @@ import { DetailMap, type LineSel } from './ResultMap';
 import { SoloSection } from './SoloSection';
 import { MarketSection } from './MarketSection';
 import { CostList } from './CostList';
+import { Fold, FoldAll, openAndGo } from './Fold';
 import { NowCalc } from './NowCalc';
 import { PriceChart, periodLabel, type Pt } from './PriceChart';
 import { RelSection } from './RelSection';
@@ -191,9 +193,12 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
     <main>
       <header className="band top">
         <div className="wrap">
-          <a className="back" href="#list">
-            ← 목록
-          </a>
+          <div className="toprow">
+            <a className="back" href="#list">
+              ← 목록
+            </a>
+            {unit && det && <FoldAll />}
+          </div>
           <h1>{unit ? unit.nm : '불러오는 중…'}</h1>
           {unit && (
             <p className="sub">
@@ -207,7 +212,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                   <button
                     type="button"
                     className="maplink"
-                    onClick={() => document.getElementById('loc')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    onClick={() => openAndGo('loc', 'loc')}
                   >
                     지도에서 위치 보기 ↓
                   </button>
@@ -289,18 +294,22 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
             </div>
             {det && <NowCalc meta={meta} gu={gu} guName={guName} unit={unit} det={det} />}
 
-            <div className="chead">
-              <h2>가격 추이</h2>
-              <Seg
-                label="차트 단위"
-                value={mode}
-                onChange={setMode}
-                options={[
-                  ['y', '연'],
-                  ['q', '분기'],
-                ]}
-              />
-            </div>
+            <Fold
+              id="trend"
+              title="가격 추이"
+              className="ftop"
+              extra={
+                <Seg
+                  label="차트 단위"
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    ['y', '연'],
+                    ['q', '분기'],
+                  ]}
+                />
+              }
+            >
             {det ? (
               <>
                 <PriceChart
@@ -350,6 +359,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
             ) : (
               <p className="loading">상세 자료를 받는 중… {got ? bytes(got) : ''}</p>
             )}
+            </Fold>
           </div>
         </section>
       )}
@@ -360,7 +370,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
             <div className="block">
               <ValueSection meta={meta} unit={unit} det={det} names={names} groupLabel={groupLabel} bt={bt} />
 
-              <h2 className={meta.value ? 'gap' : undefined}>내 기준 점수</h2>
+              <Fold id="score" title="내 기준 점수">
               {match && match.score != null ? (
                 <>
                   <p className="score-line">
@@ -443,10 +453,10 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                     : '지금 입력한 지역·가격 조건의 후보가 아니라서 점수를 매기지 않았습니다.'}
                 </p>
               )}
+              </Fold>
 
               {cb && (
-                <>
-                  <h2 className="gap">{price ? '이 가격에 사면' : '입력한 예산으로 보면'}</h2>
+                <Fold id="cost" title={price ? '이 가격에 사면' : '입력한 예산으로 보면'}>
                   <p>
                     {hasNow ? '지금 기준 가격' : '중위가'} {won(cur)}에 산다면 부대비용 {won(cb.total)}이 더 들어 모두 {won(need)}입니다.
                     {!price &&
@@ -454,10 +464,10 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                       ` 입력한 예산 ${won(budget)}보다 ${won(Math.abs(budget - need))} ${budget >= need ? '적습니다' : '많습니다'}.`}
                   </p>
                   <CostList b={cb} />
-                </>
+                </Fold>
               )}
 
-              <h2 className="gap">최근 1·2·3년 변화</h2>
+              <Fold id="chg" title="최근 1·2·3년 변화">
               <CagrBars
                 groups={[1, 2, 3].map((y) => ({
                   title: `${y}년`,
@@ -472,8 +482,9 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                 최근 12개월 ㎡당 중위가 ÷ 1·2·3년 전 같은 12개월 ㎡당 중위가 − 1 (누적). 두 기간 모두 거래가 {minN}건 이상일 때만
                 계산합니다.
               </p>
+              </Fold>
 
-              <h2 className="gap">연평균 상승률</h2>
+              <Fold id="cagr" title="연평균 상승률">
               <CagrBars
                 groups={[
                   {
@@ -498,8 +509,9 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                 모두 ㎡당 중위가 기준입니다. {guName}·서울은 두 기간에 모두 거래가 있는 단지마다 변화를 구해 그 중위값("가운데
                 단지")을 씁니다. 구·서울 전체 거래의 중위가는 어느 지역·단지가 많이 거래됐는지에 따라 흔들리기 때문입니다.
               </p>
+              </Fold>
 
-              <h2 className="gap">기간별 중위가</h2>
+              <Fold id="period" title="기간별 중위가">
               <table>
                 <thead>
                   <tr>
@@ -536,15 +548,19 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                 </tbody>
               </table>
               <p className="note">지금까지 = 최근 12개월 ㎡당 중위가 ÷ 그 기간 ㎡당 중위가 − 1 (두 기간 모두 {minN}건 이상).</p>
+              </Fold>
             </div>
 
             <div className="block">
-              <ComplexSection meta={meta} cx={cx} />
-              <SoloSection meta={meta} sl={sl} />
+              {(meta.kapt || meta.solo) && (
+                <Fold id="cx" title="단지 정보">
+                  <ComplexSection meta={meta} cx={cx} />
+                  <SoloSection meta={meta} sl={sl} />
+                </Fold>
+              )}
               <LocationSection
                 meta={meta}
                 lc={lc}
-                gap={meta.kapt != null}
                 map={
                   meta.map && unit && lc ? (
                     <DetailMap
@@ -560,10 +576,10 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                   ) : null
                 }
               />
-              <RelSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} gap={meta.kapt != null} />
+              <RelSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} />
               <MarketSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} bt={bt} set={set} />
 
-              <h2 className="gap">전세가율</h2>
+              <Fold id="jeonse" title="전세가율">
               {meta.rent_available ? (
                 <>
                   {jt.length > 0 ? (
@@ -657,8 +673,9 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
               ) : (
                 <p className="note">전월세 실거래 자료를 아직 받지 못해 계산 전입니다.</p>
               )}
+              </Fold>
 
-              <h2 className="gap">최근 거래</h2>
+              <Fold id="trades" title="최근 거래">
               <p className="note">최근 12개월 {unit.n}건 · 아래는 최근 {det.tr.length}건(해제 거래 제외)</p>
               <table className="trades">
                 <thead>
@@ -685,6 +702,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
               <p className="note">
                 직거래는 표시만 하고 중위가·지금 기준 가격 계산에서는 뺍니다. 유형이 —인 거래는 신고 자료에 구분 값이 없던 옛 거래입니다.
               </p>
+              </Fold>
             </div>
           </div>
         </section>

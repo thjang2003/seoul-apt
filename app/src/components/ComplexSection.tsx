@@ -1,5 +1,6 @@
 // 단지 정보: 공동주택 단지 정보(국토교통부 공동주택관리정보시스템)의 세대수·동수·사용승인일·주차 등.
 // 실거래 단지와 주소로 이었고, 지하철·버스 도보 시간은 관리사무소가 입력한 구간이다.
+// 제목 "단지 정보"는 단지 상세의 접는 항목(Fold, v0.27~)이 단다.
 import { LINK_METHOD, complexRows } from '../lib/complex';
 import { dot } from '../lib/format';
 import type { ComplexInfo, Meta } from '../lib/types';
@@ -10,7 +11,6 @@ export function ComplexSection({ meta, cx }: { meta: Meta; cx: ComplexInfo | nul
   if (!cx) {
     return (
       <>
-        <h2>단지 정보</h2>
         <p className="note">
           공동주택 단지 정보에서 이 단지를 찾지 못했습니다. 의무관리 대상(300세대 이상, 또는 승강기나 중앙난방이 있는 150세대
           이상 등)이 아닌 작은 단지는 등록되지 않은 경우가 많습니다.
@@ -20,7 +20,6 @@ export function ComplexSection({ meta, cx }: { meta: Meta; cx: ComplexInfo | nul
   }
   return (
     <>
-      <h2>단지 정보</h2>
       <table className="kv">
         <tbody>
           {complexRows(cx).map(([k, v]) => (

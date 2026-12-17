@@ -6,6 +6,7 @@ import { dot, pct, shortDate } from '../lib/format';
 import { macroCorr, macroRows, marketRows, phaseCounts, phaseStat, rateDir, type YearRow } from '../lib/market';
 import { backtestNote, type CritSettings } from '../lib/score';
 import type { Backtest, DetailUnit, MacroKey, Meta, Phase, Unit } from '../lib/types';
+import { Fold } from './Fold';
 import { pp, YearBars } from './YearBars';
 
 interface Props {
@@ -80,8 +81,7 @@ export function MarketSection({ meta, gu, guName, unit, det, gl, bt, set }: Prop
   );
 
   return (
-    <>
-      <h2 className="gap">시장 흐름별 과거 기록</h2>
+    <Fold id="market" title="시장 흐름별 과거 기록">
       <p>
         {y0}~{y1}년 {rows.length}개 해 중 서울 아파트값이 같은 단지 기준 +{strong}% 이상 오른 해가 {cnt.up}번, +{weak}% 미만이던
         해(내린 해 포함)가 {cnt.down}번이었습니다. 그런 해에 이 단지 {gl}의 ㎡당 가격이 {guName} 가운데보다 해마다 평균 몇 %p
@@ -166,7 +166,7 @@ export function MarketSection({ meta, gu, guName, unit, det, gl, bt, set }: Prop
         기본값이 &quot;안 봄&quot;이며 원하면 켤 수 있습니다.
       </p>
       {meta.macro && <MacroBlock meta={meta} />}
-    </>
+    </Fold>
   );
 }
 

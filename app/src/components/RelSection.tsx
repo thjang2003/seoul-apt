@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { loadDetail, loadList } from '../lib/data';
 import { compareOptions, num, pct } from '../lib/format';
 import type { DetailUnit, ListUnit, Meta, Unit, WindowStat } from '../lib/types';
+import { Fold } from './Fold';
 import { PriceChart, type Pt, type RefLine } from './PriceChart';
 
 interface Props {
@@ -14,8 +15,6 @@ interface Props {
   unit: Unit;
   det: DetailUnit;
   gl: string;
-  /** 위에 다른 칸이 있으면 제목 위 여백 */
-  gap?: boolean;
 }
 
 /** 비율 표기: 1.12 → "+12%", 0.9 → "−10%" */
@@ -38,7 +37,7 @@ function ppmByK(w: WindowStat[], min: number): Map<number, number> {
   return out;
 }
 
-export function RelSection({ meta, gu, guName, unit, det, gl, gap }: Props) {
+export function RelSection({ meta, gu, guName, unit, det, gl }: Props) {
   const year = Number(meta.as_of.slice(0, 4));
   const minN = Number(meta.rules.min_cagr_n);
   const h = meta.history;
@@ -132,8 +131,7 @@ export function RelSection({ meta, gu, guName, unit, det, gl, gap }: Props) {
   if (r5 != null) relRefs.push({ v: r5, label: `직전 5년 평균 ${rel(r5)}` });
 
   return (
-    <>
-      <h2 className={gap ? 'gap' : undefined}>구 안 상대 위치</h2>
+    <Fold id="rel" title="구 안 상대 위치">
       {unit.rn != null ? (
         <p>
           최근 12개월 이 단지 {gl}의 ㎡당 가격은 {guName} 기준값 대비 <b>{rel(unit.rn)}</b>입니다.{' '}
@@ -273,6 +271,6 @@ export function RelSection({ meta, gu, guName, unit, det, gl, gap }: Props) {
         두 단지 모두 그해 12개월 거래가 {minN}건 이상일 때만 비교합니다. ㎡당 가격이라 면적이 달라도 비교할 수 있지만, 같은
         면적끼리 보는 편이 정확합니다.
       </p>
-    </>
+    </Fold>
   );
 }

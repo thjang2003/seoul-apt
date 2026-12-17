@@ -150,6 +150,63 @@ function StationLines({ st, lineNames }: { st: BaseMap['st'][number]; lineNames:
   );
 }
 
+/** 움직이는 동안 옮겨 그릴 선명한 그림 (v0.27~) */
+interface Snap {
+  cv: HTMLCanvasElement;
+  v: View;
+  w: number;
+  h: number;
+}
+
+/** 선명하게 그린 캔버스를 snap 캔버스로 옮겨 둔다 */
+function keepSnap(cv: HTMLCanvasElement, d: { v: View; w: number; h: number }, ref: { current: Snap | null }) {
+  let sn = ref.current;
+  if (!sn) {
+    sn = { cv: document.createElement('canvas'), ...d };
+    ref.current = sn;
+  }
+  if (sn.cv.width !== cv.width || sn.cv.height !== cv.height) {
+    sn.cv.width = cv.width;
+    sn.cv.height = cv.height;
+  }
+  const g = sn.cv.getContext('2d');
+  if (!g) {
+    ref.current = null;
+    return;
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = 'copy';
+  g.drawImage(cv, 0, 0);
+  g.globalCompositeOperation = 'source-over';
+  sn.v = d.v;
+  sn.w = d.w;
+  sn.h = d.h;
+}
+
+/** 축척 막대 (왼쪽 아래, 화면 px. r = 캔버스 칸 ÷ 화면 px) */
+function drawScale(ctx: CanvasRenderingContext2D, c: Colors, font: string, sb: { px: number; label: string }, h: number, r: number) {
+  const bx = 12;
+  const by = h - 14;
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = c.ink;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(bx, by - 5);
+  ctx.lineTo(bx, by);
+  ctx.lineTo(bx + sb.px, by);
+  ctx.lineTo(bx + sb.px, by - 5);
+  ctx.stroke();
+  ctx.font = `500 12px ${font}`;
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = c.ink;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = c.land;
+  ctx.strokeText(sb.label, bx + 4, by - 4);
+  ctx.fillText(sb.label, bx + 4, by - 4);
+}
+
 /** 같은 것을 같은 자리에서 가리키는지 */
 const sameHit = (a: Hit | null, b: Hit | null) =>
   a === b || (a != null && b != null && a.kind === b.kind && a.key === b.key && a.sx === b.sx && a.sy === b.sy);
@@ -169,6 +226,16 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
   const hitsRef = useRef<Hit[]>([]);
   const raf = useRef(0);
   const drawRef = useRef<() => void>(() => {});
+  /**
+   * 손가락·휠로 움직이는 동안 (v0.27~): 마지막으로 선명하게 그린 그림(snap)을 지금 보기에 맞게 옮기고 키워 그리기만 한다.
+   * 멈추거나(140ms) 손을 떼면, 오래 움직이면 400ms마다 선명하게 다시 그린다. 휴대폰에서 지도 전체를 매번 다시 그리면 손가락을 못 따라온다.
+   */
+  const gestRef = useRef(false);
+  const snapRef = useRef<Snap | null>(null);
+  /** 마지막으로 선명하게 그린 때 */
+  const sharpAt = useRef(0);
+  const fastRef = useRef<() => void>(() => {});
+  const pauseTimer = useRef(0);
   const visLinesRef = useRef('');
   const [full, setFull] = useState(false);
   const [sel, setSel] = useState<Hit | null>(null);
@@ -295,7 +362,8 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
     const c = colorsRef.current;
     const { w, h } = sizeRef.current;
     if (!cv || !v || !c || !w || !h) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    // 화면 배율은 2까지만 (3이면 칸 수가 2.25배라 그리기가 무겁고, 지도에서는 차이가 작다, v0.27~)
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const W = Math.round(w * dpr);
     const H = Math.round(h * dpr);
     if (cv.width !== W || cv.height !== H) {
@@ -646,24 +714,9 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
       ctx.strokeText(t, p.x + 1, p.y + p.h / 2);
       ctx.fillText(t, p.x + 1, p.y + p.h / 2);
     }
-    // 축척 막대
-    const bx = 12;
-    const by = h - 14;
-    ctx.strokeStyle = c.ink;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(bx, by - 5);
-    ctx.lineTo(bx, by);
-    ctx.lineTo(bx + sb.px, by);
-    ctx.lineTo(bx + sb.px, by - 5);
-    ctx.stroke();
-    ctx.font = `500 12px ${font}`;
-    ctx.textBaseline = 'bottom';
-    ctx.fillStyle = c.ink;
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = c.land;
-    ctx.strokeText(sb.label, bx + 4, by - 4);
-    ctx.fillText(sb.label, bx + 4, by - 4);
+    // 움직일 때 옮겨 그릴 그림은 축척 막대를 그리기 전에 떠 둔다 (막대는 화면에 붙어 있어야 해서, v0.27~)
+    keepSnap(cv, { v, w, h }, snapRef);
+    drawScale(ctx, c, font, sb, h, dpr);
     hitsRef.current = hits;
     // 확대·옮기기로 점이 움직였으면 마우스 아래 것을 다시 찾는다 (바뀌었으면 고리를 한 번 더 그림)
     if ((mouseRef.current || tipRef.current) && reHover()) raf.current = requestAnimationFrame(() => drawRef.current());
@@ -673,13 +726,73 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
       window.clearTimeout(legendTimer.current);
       legendTimer.current = window.setTimeout(() => setVisLines(visLinesRef.current), 250);
     }
+    // 지금 보기 (화면 확인용: 배율, 가운데)
+    cv.dataset.view = `${v.s.toPrecision(5)},${Math.round(v.cx)},${Math.round(v.cy)}`;
+    sharpAt.current = performance.now();
   }, [base, roads, markers, byId, numbered, focus, lineSel, selLines, selGus, sel, lineNames, drawLayer, pathOf, textW, reHover]);
   drawRef.current = draw;
 
-  /** 다음 화면 새로 고침 때 한 번 그린다 */
+  /** 움직이는 동안: snap을 지금 보기에 맞게 옮겨 그린다 (드러난 가장자리는 서울 안이면 땅 색) */
+  const drawFast = useCallback(() => {
+    raf.current = 0;
+    const cv = cvRef.current;
+    const v = viewRef.current;
+    const c = colorsRef.current;
+    const sn = snapRef.current;
+    const { w, h } = sizeRef.current;
+    const ctx = cv?.getContext('2d');
+    if (!cv || !v || !c || !sn || !ctx || sn.w !== w || sn.h !== h || sn.cv.width !== cv.width || sn.cv.height !== cv.height) {
+      drawRef.current();
+      return;
+    }
+    const r = cv.width / w;
+    const k = v.s / sn.v.s;
+    const tx = (w / 2) * (1 - k) + (sn.v.cx - v.cx) * v.s;
+    const ty = (h / 2) * (1 - k) + (sn.v.cy - v.cy) * v.s;
+    const vb = viewBox(v, w, h);
+    const sb = base.seoul;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = vb[0] >= sb[0] && vb[1] >= sb[1] && vb[2] <= sb[2] && vb[3] <= sb[3] ? c.land : c.out;
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.setTransform(k, 0, 0, k, tx * r, ty * r);
+    ctx.drawImage(sn.cv, 0, 0);
+    drawScale(ctx, c, fontRef.current, scaleBar(v.s, Math.min(110, w / 4)), h, r);
+  }, [base]);
+  fastRef.current = drawFast;
+
+  /** 다음 화면 새로 고침 때 한 번 그린다 (움직이는 중이면 가볍게, 400ms마다는 선명하게) */
   const request = useCallback(() => {
-    if (!raf.current) raf.current = requestAnimationFrame(() => drawRef.current());
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      if (gestRef.current && snapRef.current && performance.now() - sharpAt.current < 400) fastRef.current();
+      else drawRef.current();
+    });
   }, []);
+
+  /** 움직이기 시작 (snap은 선명하게 그릴 때마다 떠 두므로 첫 화면부터 가볍게 그린다) */
+  const gestStart = useCallback(() => {
+    window.clearTimeout(pauseTimer.current);
+    if (gestRef.current) return;
+    gestRef.current = true;
+    sharpAt.current = performance.now();
+  }, []);
+  /** 움직이는 중: 잠깐 멈추면 선명하게 */
+  const gestMove = useCallback(() => {
+    window.clearTimeout(pauseTimer.current);
+    pauseTimer.current = window.setTimeout(() => {
+      sharpAt.current = 0;
+      request();
+    }, 140);
+  }, [request]);
+  /** 손을 뗌: 선명하게 */
+  const gestEnd = useCallback(() => {
+    window.clearTimeout(pauseTimer.current);
+    if (!gestRef.current) return;
+    gestRef.current = false;
+    request();
+  }, [request]);
 
   const setView = useCallback(
     (v: View) => {
@@ -768,6 +881,7 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
       window.clearTimeout(hintTimer.current);
       window.clearTimeout(settleTimer.current);
       window.clearTimeout(legendTimer.current);
+      window.clearTimeout(pauseTimer.current);
     },
     [],
   );
@@ -789,15 +903,22 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
   }, [full]);
 
   // ---------- 손가락·마우스 ----------
+  // 손가락은 터치 이벤트로 받는다 (v0.27~). 포인터 이벤트만 쓰면 브라우저가 두 손가락 움직임을 페이지 스크롤·확대로 가져가
+  // 지도가 멈추는 일이 있었다(특히 아이폰). 터치 이벤트에서는 지도가 쓰는 손짓만 preventDefault로 막는다:
+  // 두 손가락은 언제나, 한 손가락은 "크게"(화면 전체)에서만. 작은 지도에서 한 손가락은 페이지를 넘기고, 그렇게 시작한 손짓은
+  // 손가락을 모두 뗄 때까지 페이지 몫이다(중간에 두 번째 손가락이 닿아도 지도를 움직이지 않는다). 마우스·펜은 포인터 이벤트.
   useEffect(() => {
     const cv = cvRef.current;
     if (!cv) return;
+    type Kind = 'mouse' | 'pen' | 'touch';
     const pts = new Map<number, [number, number]>();
     // 이번 손짓: 시작 보기, 손가락 자리, 손가락 수, 움직였는지, 손가락 둘 이상이었는지(그러면 누르기가 아님)
     let start: { v: View; a: [number, number]; b?: [number, number]; n: number; moved: boolean; multi: boolean } | null = null;
     let lastTap = { t: 0, x: 0, y: 0 };
     let warned = false;
-    const local = (e: PointerEvent | WheelEvent | MouseEvent): [number, number] => {
+    /** 페이지 스크롤로 시작한 손짓 (손가락을 모두 뗄 때까지) */
+    let paged = false;
+    const local = (e: { clientX: number; clientY: number }): [number, number] => {
       const r = cv.getBoundingClientRect();
       return [e.clientX - r.left, e.clientY - r.top];
     };
@@ -809,55 +930,59 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
           ? { v, a: arr[0], b: arr[1], n: arr.length, moved: start?.moved ?? false, multi: (start?.multi ?? false) || arr.length > 1 }
           : null;
     };
-    const onDown = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const down = (id: number, p: [number, number]) => {
       // 끄는 동안은 마우스를 올린 설명을 숨긴다
       if (mouseRef.current) {
         mouseRef.current = null;
         if (reHover()) request();
       }
-      pts.set(e.pointerId, local(e));
-      if (e.pointerType === 'mouse' || pts.size > 1 || touchPan) cv.setPointerCapture(e.pointerId);
+      pts.set(id, p);
       if (pts.size === 1) start = null;
       restart();
     };
-    const onMove = (e: PointerEvent) => {
-      // 마우스를 올리기만 했을 때 (단추를 누르지 않음): 가리킨 단지·역 설명 (v0.24~)
-      if (e.pointerType === 'mouse' && !pts.size) {
-        mouseRef.current = local(e);
-        if (reHover()) request();
-        return;
-      }
-      if (!pts.has(e.pointerId) || !start) return;
-      pts.set(e.pointerId, local(e));
+    /** 자리를 옮긴다. 지도가 이 움직임을 썼으면 true */
+    const move = (moves: [number, [number, number]][], kind: Kind): boolean => {
+      let mine = false;
+      for (const [id, p] of moves)
+        if (pts.has(id)) {
+          pts.set(id, p);
+          mine = true;
+        }
+      if (!mine || !start || paged) return false;
       const arr = [...pts.values()];
       const { w, h } = sizeRef.current;
       const { sMin, sMax } = limits();
       if (arr.length >= 2 && start.b) {
         start.moved = true;
+        gestStart();
         setView(pinchView(start.v, w, h, start.a, start.b, arr[0], arr[1], sMin, sMax));
-        return;
+        gestMove();
+        return true;
       }
       const dx = arr[0][0] - start.a[0];
       const dy = arr[0][1] - start.a[1];
-      if (!start.moved && Math.hypot(dx, dy) < 6) return;
-      if (e.pointerType !== 'mouse' && !touchPan) {
+      if (!start.moved && Math.hypot(dx, dy) < 6) return touchPan || kind === 'mouse';
+      if (kind !== 'mouse' && !touchPan) {
         // 작은 지도에서 한 손가락은 페이지를 넘긴다 (가로로 끌면 알려 준다)
         start.moved = true;
+        paged = kind === 'touch';
         if (!warned && Math.abs(dx) > Math.abs(dy)) {
           warned = true;
-          showHint('두 손가락으로 움직이거나 "크게 보기"를 누르세요');
+          showHint('두 손가락으로 움직이거나 "크게"를 누르세요');
         }
-        return;
+        return false;
       }
       start.moved = true;
+      gestStart();
       setView(panBy(start.v, dx, dy));
+      gestMove();
+      return true;
     };
-    const onUp = (e: PointerEvent) => {
-      const p = pts.get(e.pointerId);
+    const up = (id: number, ended: boolean, kind: Kind) => {
+      const p = pts.get(id);
       if (!p) return;
-      pts.delete(e.pointerId);
-      const tap = e.type === 'pointerup' && start != null && !start.moved && !start.multi && pts.size === 0;
+      pts.delete(id);
+      const tap = ended && start != null && !start.moved && !start.multi && pts.size === 0;
       if (tap) {
         const now = performance.now();
         const v = viewRef.current;
@@ -869,7 +994,7 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
           maybeRoads();
         } else {
           lastTap = { t: now, x: p[0], y: p[1] };
-          const hit = hitTest(hitsRef.current, p[0], p[1], e.pointerType === 'mouse' ? 4 : 12);
+          const hit = hitTest(hitsRef.current, p[0], p[1], kind === 'mouse' ? 4 : 12);
           setSel(hit);
           request();
         }
@@ -878,19 +1003,65 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
       else {
         start = null;
         warned = false;
+        paged = false;
+        gestEnd();
         maybeRoads();
       }
       // 마우스를 놓으면 그 자리 설명을 다시 찾는다
-      if (e.pointerType === 'mouse' && e.type === 'pointerup') {
+      if (kind === 'mouse' && ended) {
         mouseRef.current = p;
         if (reHover()) request();
       }
+    };
+
+    // 마우스·펜 (손가락은 아래 터치 이벤트에서)
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      cv.setPointerCapture(e.pointerId);
+      down(e.pointerId, local(e));
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      // 마우스를 올리기만 했을 때 (단추를 누르지 않음): 가리킨 단지·역 설명 (v0.24~)
+      if (e.pointerType === 'mouse' && !pts.size) {
+        mouseRef.current = local(e);
+        if (reHover()) request();
+        return;
+      }
+      move([[e.pointerId, local(e)]], e.pointerType === 'mouse' ? 'mouse' : 'pen');
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      up(e.pointerId, e.type === 'pointerup', e.pointerType === 'mouse' ? 'mouse' : 'pen');
     };
     const onLeave = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse' || pts.size) return;
       mouseRef.current = null;
       if (reHover()) request();
     };
+
+    // 손가락 (포인터 번호와 겹치지 않게 번호를 옮긴다)
+    const tid = (t: Touch) => 1e6 + t.identifier;
+    const onTouchStart = (e: TouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) down(tid(t), local(t));
+      if (!paged && (touchPan || pts.size >= 2) && e.cancelable) e.preventDefault();
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const used = move(
+        Array.from(e.changedTouches).map((t) => [tid(t), local(t)] as [number, [number, number]]),
+        'touch',
+      );
+      if (!paged && (used || touchPan || pts.size >= 2) && e.cancelable) e.preventDefault();
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) up(tid(t), e.type === 'touchend', 'touch');
+      // 크게 보기에서는 누른 뒤 따라오는 마우스 흉내·클릭을 막는다
+      if (touchPan && e.cancelable) e.preventDefault();
+    };
+    // 아이폰 Safari의 두 손가락 확대(페이지 확대)를 막는다 (표준이 아닌 gesture 이벤트)
+    const onGesture = (e: Event) => e.preventDefault();
+
     const onWheel = (e: WheelEvent) => {
       if (!touchPan && !(e.ctrlKey || e.metaKey)) {
         showHint('Ctrl(⌘) + 휠로 확대·축소합니다');
@@ -906,25 +1077,42 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
       const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
       const f = clamp(Math.exp(-dy * (Math.abs(dy) >= 50 ? 0.004 : 0.012)), 0.5, 2);
       setHint(null);
+      gestStart();
       setView(zoomAt(v, w, h, x, y, f, sMin, sMax));
       window.clearTimeout(settleTimer.current);
-      settleTimer.current = window.setTimeout(maybeRoads, 200);
+      settleTimer.current = window.setTimeout(() => {
+        gestEnd();
+        maybeRoads();
+      }, 160);
     };
+    const opt = { passive: false } as const;
     cv.addEventListener('pointerdown', onDown);
     cv.addEventListener('pointermove', onMove);
     cv.addEventListener('pointerup', onUp);
     cv.addEventListener('pointercancel', onUp);
     cv.addEventListener('pointerleave', onLeave);
-    cv.addEventListener('wheel', onWheel, { passive: false });
+    cv.addEventListener('touchstart', onTouchStart, opt);
+    cv.addEventListener('touchmove', onTouchMove, opt);
+    cv.addEventListener('touchend', onTouchEnd, opt);
+    cv.addEventListener('touchcancel', onTouchEnd, opt);
+    cv.addEventListener('gesturestart', onGesture, opt);
+    cv.addEventListener('gesturechange', onGesture, opt);
+    cv.addEventListener('wheel', onWheel, opt);
     return () => {
       cv.removeEventListener('pointerdown', onDown);
       cv.removeEventListener('pointermove', onMove);
       cv.removeEventListener('pointerup', onUp);
       cv.removeEventListener('pointercancel', onUp);
       cv.removeEventListener('pointerleave', onLeave);
+      cv.removeEventListener('touchstart', onTouchStart);
+      cv.removeEventListener('touchmove', onTouchMove);
+      cv.removeEventListener('touchend', onTouchEnd);
+      cv.removeEventListener('touchcancel', onTouchEnd);
+      cv.removeEventListener('gesturestart', onGesture);
+      cv.removeEventListener('gesturechange', onGesture);
       cv.removeEventListener('wheel', onWheel);
     };
-  }, [touchPan, limits, setView, showHint, maybeRoads, request, reHover]);
+  }, [touchPan, limits, setView, showHint, maybeRoads, request, reHover, gestStart, gestMove, gestEnd]);
 
   const zoomBy = (f: number) => {
     const v = viewRef.current;

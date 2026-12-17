@@ -9,6 +9,8 @@ import { bucketOf, evidencePoints } from '../lib/score';
 import type { Backtest, DetailUnit, Meta, Unit } from '../lib/types';
 import { BAND_NAMES, condText, hhClass, minHh, sameGroup, unknownErr, valueBand, valueHidden, vrPct } from '../lib/value';
 import { BucketTable } from './BucketTable';
+import { Fold } from './Fold';
+import type { ReactNode } from 'react';
 
 interface Props {
   meta: Meta;
@@ -19,7 +21,6 @@ interface Props {
   /** 면적 그룹 → "84형" */
   groupLabel: (g: string) => string;
   bt: Backtest | null;
-  gap?: boolean;
 }
 
 const sharePct = (v: number) => (v >= 0.995 ? '100%' : v < 0.005 ? '1% 미만' : `${Math.round(v * 100)}%`);
@@ -34,18 +35,22 @@ function nLabel(n: number): string {
   return '10건 이상';
 }
 
-export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Props) {
+export function ValueSection({ meta, unit, det, names, groupLabel, bt }: Props) {
   const vm = meta.value;
   if (!vm) return null;
-  const h2 = <h2 className={gap ? 'gap' : undefined}>조건 대비 가격</h2>;
+  // 접고 펼 수 있는 항목 (v0.27~)
+  const fold = (body: ReactNode) => (
+    <Fold id="value" title="조건 대비 가격">
+      {body}
+    </Fold>
+  );
   const v = unit.vr;
   const band = valueBand(v, vm.label);
   if (v == null && valueHidden(unit.hh, vm)) {
     const mh0 = minHh(vm);
     const ue = unknownErr(vm);
-    return (
+    return fold(
       <>
-        {h2}
         <p className="note">
           이 단지는 세대수 정보가 없어(공동주택 단지 정보에 없는 작은 단지가 대부분) 조건 대비 가격을 싣지 않습니다. 예상 가격은{' '}
           {mh0 ? `${mh0.toLocaleString('ko-KR')}세대 이상 ` : ''}
@@ -58,9 +63,8 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
     );
   }
   if (v == null || band == null || unit.ve == null) {
-    return (
+    return fold(
       <>
-        {h2}
         <p className="note">단지 위치나 지금 기준 가격이 없어 예상 가격을 계산하지 못했습니다.</p>
       </>
     );
@@ -84,9 +88,8 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
   const byHh = vm.accuracy.by_hh ?? [];
   const accOf = (k: string) => byHh.find((r) => r[3] === k);
 
-  return (
+  return fold(
     <>
-      {h2}
       <p className="vr-line">
         <b className={`vr ${band}`}>
           {vrPct(v)} · {BAND_NAMES[band]}
