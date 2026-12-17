@@ -9,7 +9,7 @@ import { aptHash } from '../lib/route';
 import { balanceOf, type CritSettings } from '../lib/score';
 import type { Inputs, LineView } from '../lib/storage';
 import type { Backtest, LineFile, LineItem, Meta, Unit, ValueMeta } from '../lib/types';
-import { BAND_NAMES, valueBand, vrPct } from '../lib/value';
+import { BAND_NAMES, condText, peerText, valueBand, vrPct } from '../lib/value';
 import { CriteriaPanel } from './CriteriaPanel';
 import { rangeText } from './Home';
 import { Seg } from './Seg';
@@ -288,7 +288,7 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
             {meta.rent_available &&
               ` 전세가율은 같은 전용면적끼리 비교한 최근 12개월 ${meta.rules.jeonse_exclude_renewal === true ? '신규 ' : ''}전세 보증금 중위 ÷ 매매 중위가입니다.`}{' '}
             {meta.value &&
-              ` "조건 대비"는 지금 기준 가격이 같은 구 주변 단지 시세를 이 단지 조건(연식·세대수·평형·역·언덕·학교·학원·업무지구)으로 고친 예상 가격보다 얼마나 낮은지(−)·높은지(+)이며, ±${Math.round(meta.value.label.high * 100)}% 안은 비슷함으로 봅니다(오차 가운데 ${Math.round(meta.value.accuracy.median * 100)}%).`}{' '}
+              ` "조건 대비"는 지금 기준 가격이 ${peerText(meta.value)} 시세를 이 단지 조건(${condText(meta.value)})으로 고친 예상 가격보다 얼마나 낮은지(−)·높은지(+)이며, ±${Math.round(meta.value.label.high * 100)}% 안은 비슷함으로 봅니다(오차 가운데 ${Math.round(meta.value.accuracy.median * 100)}%).`}{' '}
             "내 기준 점수"는 상대 비교이며 좋고 나쁨이나 앞으로의 가격을 뜻하지 않습니다.
             {lines && meta.lines && (
               <>

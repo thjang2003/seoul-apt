@@ -9,6 +9,13 @@
    포함)은 빼고, 주변 단지가 적으면 구 평균(이 단지 빼고) 쪽으로 당긴다.
 3. 예상 ㎡당 가격 = exp(위치 몫 + 이 단지 조건 몫). 조건 대비 가격 vr = 로그(지금 기준 ㎡당 가격 ÷ 예상) (화면에는 exp(vr) − 1).
 
+같은 평형끼리 비교 (v0.20, 2026-12-17 사용자 요청: "조건 대비 가격을 비교할 때 같은 평형대로 비교해 주세요. 요즘은 59랑 84도
+평당가 차이가 꽤 나기 때문에 똑같은 평형으로 비교해야 정확할 것 같습니다", 설정 same_group):
+- 1의 조건 계수는 같은 법정동·같은 면적 그룹 안 단지끼리 비교해 잰다(동 × 면적 그룹 고정효과). 면적 그룹 차이는 따로
+  동 고정효과 회귀로 재어 3의 구 평균 대체값에만 쓴다.
+- 2의 주변 단지는 같은 면적 그룹 단위만 쓰고, 주변에 같은 그룹이 적으면 같은 구·같은 그룹 평균(이 단지 빼고) 쪽으로 당긴다.
+  같은 구에 같은 그룹이 거의 없으면 구 평균에 서울 전체에서 잰 면적 그룹 차이를 더한 값으로 당긴다.
+
 주변 단지 j가 예상 가격에 들어가는 몫은 "j의 ㎡당 가격 × exp((이 단지 조건 − j 조건)·β)"이다. 상세 화면에 무게가 큰 비교 단위를
 그대로 보여 준다. 자기 단지를 빼고 맞히므로 vr은 정직한 예측 오차이며, 자료에 없는 차이(동·향·조망·브랜드·관리·재건축 진행 등)가
 모두 여기에 들어간다.
@@ -125,6 +132,13 @@ def design(u: pd.DataFrame, year: int, cfg: dict, groups: list[str] | None = Non
     return np.column_stack(cols), names
 
 
+def _onehot(keys: np.ndarray) -> np.ndarray:
+    codes, uniq = pd.factorize(keys)
+    fe = np.zeros((len(keys), len(uniq)))
+    fe[np.arange(len(keys)), codes] = 1.0
+    return fe
+
+
 def _wls(x: np.ndarray, y: np.ndarray, w: np.ndarray, ridge: float = 1e-3) -> np.ndarray:
     sw = np.sqrt(w)
     a = x * sw[:, None]
@@ -155,12 +169,27 @@ def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: in
     w = np.minimum(u["n"].to_numpy(float), float(cfg["weight_cap"]))
     x, names = design(u, year, cfg)
     groups = [s[1:] for s in names if s.startswith("g")]
+    grp = u["area_group"].astype(str).to_numpy()
+    same_group = bool(cfg.get("same_group", False))
     dong = (u["sgg_cd"].astype(str) + "|" + u["dong"].fillna("?").astype(str)).to_numpy()
-    codes, uniq = pd.factorize(dong)
-    fe = np.zeros((n, len(uniq)))
-    fe[np.arange(n), codes] = 1.0
     ym = float(np.average(y, weights=w))
-    beta = _wls(np.column_stack([fe, x]), y - ym, w)[len(uniq):]
+    if same_group:
+        # 조건 계수: 같은 동·같은 면적 그룹 안에서 비교 (면적 그룹 열은 고정효과에 흡수되므로 뺀다)
+        isg = np.array([s.startswith("g") for s in names])
+        xc = x[:, ~isg]
+        fe = _onehot(np.char.add(np.char.add(dong.astype(str), "|"), grp.astype(str)))
+        bc = _wls(np.column_stack([fe, xc]), y - ym, w)[fe.shape[1]:]
+        # 면적 그룹 차이: 조건 몫을 뺀 값을 동 고정효과 + 그룹으로 회귀 (구 평균 대체값에만 쓰임)
+        r = y - xc @ bc
+        fe = _onehot(dong)
+        bg = _wls(np.column_stack([fe, x[:, isg]]), r - float(np.average(r, weights=w)), w)[fe.shape[1]:]
+        beta = np.zeros(len(names))
+        beta[~isg], beta[isg] = bc, bg
+        n_fe = len(set(dong.tolist()))
+    else:
+        fe = _onehot(dong)
+        beta = _wls(np.column_stack([fe, x]), y - ym, w)[fe.shape[1]:]
+        n_fe = fe.shape[1]
     xb = x @ beta
     adj = y - xb  # 위치 몫(조건을 뺀 값)
 
@@ -173,6 +202,13 @@ def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: in
     w_c = pd.Series(w).groupby(cid).transform("sum").to_numpy()
     rest = w_gu - w_c
     gm = np.where(rest > 0, (s_gu - s_c) / np.where(rest > 0, rest, 1), float(np.average(adj, weights=w)))
+    if same_group:
+        # 같은 구·같은 면적 그룹 평균(이 단위 빼고, 한 단지에 같은 그룹 단위는 하나뿐)을 구 평균 쪽으로 group_prior건어치 당긴다
+        key = np.char.add(np.char.add(gu.astype(str), "|"), grp.astype(str))
+        s_g = pd.Series(adj * w).groupby(key).transform("sum").to_numpy()
+        w_g = pd.Series(w).groupby(key).transform("sum").to_numpy()
+        gp = float(cfg.get("group_prior", 3))
+        gm = (s_g - adj * w + gp * gm) / (w_g - w + gp)
 
     lam = float(cfg["gu_prior"])
     h = float(cfg["bandwidth_m"])
@@ -191,6 +227,8 @@ def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: in
         if same_gu:
             k *= gu[ii, None] == gu[None, idx]
         k *= cid[ii, None] != cid[None, idx]
+        if same_group:
+            k *= grp[ii, None] == grp[None, idx]
         kw = k * w[None, idx]
         sw = kw.sum(axis=1)
         f[ii] = (kw @ adj[idx] + lam * gm[ii]) / (sw + lam)
@@ -213,7 +251,8 @@ def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: in
         "apt_id": u["apt_id"], "area_group": u["area_group"].astype(str),
         "vr": y - exp_log, "exp_ppm": np.exp(exp_log), "ws": ws, "prior": lam / (ws + lam),
     }).set_index(UNIT)
-    fit = {"beta": dict(zip(names, map(float, beta))), "groups": groups, "units": int(n), "dongs": int(len(uniq))}
+    fit = {"beta": dict(zip(names, map(float, beta))), "groups": groups, "units": int(n), "dongs": int(n_fe),
+           "same_group": same_group}
     return out, comps, fit
 
 

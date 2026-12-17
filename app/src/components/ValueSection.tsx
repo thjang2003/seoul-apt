@@ -1,10 +1,11 @@
 // 상세 "조건 대비 가격" (v0.15~): 지금 기준 가격과 예상 가격(같은 구에서 가까운 단지들의 ㎡당 시세를 이 단지 조건으로 고친 값),
 // 예상에 쓴 주변 단지와 몫, 조건 보정 기준, 정확도와 한계, 구간별 과거 검증. 방법은 docs/value.md.
+// v0.20~: 같은 평형(면적 그룹) 단지끼리만 비교한다(meta.value.same_group, 2026-12-17 사용자 요청).
 import { MINUS, num, won } from '../lib/format';
 import { priceOf } from '../lib/recommend';
 import { bucketOf, evidencePoints } from '../lib/score';
 import type { Backtest, DetailUnit, Meta, Unit } from '../lib/types';
-import { BAND_NAMES, valueBand, vrPct } from '../lib/value';
+import { BAND_NAMES, condText, sameGroup, valueBand, vrPct } from '../lib/value';
 import { BucketTable } from './BucketTable';
 
 interface Props {
@@ -55,6 +56,8 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
   const br = bt?.buckets?.vr;
   const sel = br ? bucketOf(v, br) : null;
   const scale = meta.score.evidence?.scale ?? 0.03;
+  const sg = sameGroup(vm);
+  const gl = groupLabel(unit.g);
 
   return (
     <>
@@ -65,8 +68,8 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
         </b>
       </p>
       <p>
-        지금 기준 가격 {won(cur)}은, 같은 구에서 가까운 단지들의 시세를 이 단지 조건(연식·세대수·평형·역까지 거리·언덕·초등학교·학원·업무지구
-        접근성)으로 고친 예상 가격 {won(unit.ve)}
+        지금 기준 가격 {won(cur)}은, 같은 구에서 가까운 {sg ? `같은 평형(${gl}) 단지들` : '단지들'}의 시세를 이 단지 조건({condText(vm, true)})으로
+        고친 예상 가격 {won(unit.ve)}
         {Math.round(v * 100) === 0 ? '과 거의 같습니다' : `보다 ${Math.abs(Math.round(v * 100))}% ${v < 0 ? '낮습니다' : '높습니다'}`}.
         ±{Math.round(vm.label.high * 100)}% 안은 &quot;비슷함&quot;, ±{Math.round(vm.label.very_high * 100)}%를 넘으면 &quot;많이&quot;로
         적습니다.
@@ -134,7 +137,7 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
               )}
               {prior >= 0.005 && (
                 <tr>
-                  <td>구 평균 (이 단지 제외)</td>
+                  <td>{sg ? `구의 ${gl} 평균 (이 단지 제외)` : '구 평균 (이 단지 제외)'}</td>
                   <td />
                   <td />
                   <td />
@@ -146,9 +149,13 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
         </div>
       )}
       <p className="note">
-        예상 ㎡당 가격은 같은 구 단지들(이 단지 제외)의 ㎡당 지금 기준 가격을 이 단지 조건으로 고친 값(×보정 배수)을, 가까울수록 크게(약{' '}
-        {vm.bandwidth_m}m에서 몫이 0.6배, {vm.bandwidth_m * 4}m 밖은 0) 최근 거래가 많을수록 크게(최대 {vm.weight_cap}건) 평균한 값입니다.
-        주변 단지가 적으면 구 평균 쪽으로 당깁니다. 표에는 몫이 큰 {vm.comparables}곳까지 보입니다. ㎡당 가격은 만원입니다.
+        예상 ㎡당 가격은 {sg ? `같은 구의 같은 평형(${gl}) 단지들` : '같은 구 단지들'}(이 단지 제외)의 ㎡당 지금 기준 가격을 이 단지 조건으로 고친
+        값(×보정 배수)을, 가까울수록 크게(약 {vm.bandwidth_m.toLocaleString('ko-KR')}m에서 몫이 0.6배, {(vm.bandwidth_m * 4).toLocaleString('ko-KR')}m 밖은 0) 최근 거래가 많을수록 크게(최대{' '}
+        {vm.weight_cap}건) 평균한 값입니다.{' '}
+        {sg
+          ? `59형과 84형처럼 평형이 다르면 ㎡당 가격 차이가 동네마다 달라 같은 평형끼리만 견줍니다. 주변에 같은 평형 단지가 적으면 구의 같은 평형 평균 쪽으로 당깁니다.`
+          : '주변 단지가 적으면 구 평균 쪽으로 당깁니다.'}{' '}
+        표에는 몫이 큰 {vm.comparables}곳까지 보입니다. ㎡당 가격은 만원입니다.
       </p>
       {vm.effects.length > 0 && (
         <details className="tbl">
@@ -170,8 +177,10 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
             </tbody>
           </table>
           <p className="note">
-            서울 {vm.units.toLocaleString('ko-KR')}개 단지·평형을 같은 법정동({vm.dongs}곳) 안에서 비교해 구한 평균적인 차이입니다. 원인과 결과가
-            아니라 함께 나타나는 가격 차이입니다.
+            서울 {vm.units.toLocaleString('ko-KR')}개 단지·평형을 같은 법정동({vm.dongs}곳){sg ? '·같은 평형' : ''} 안에서 비교해 구한 평균적인
+            차이입니다. 원인과 결과가 아니라 함께 나타나는 가격 차이입니다.
+            {sg &&
+              ' 평형 차이(59형 → 84형)는 참고로 보여 주는 서울 평균입니다. 같은 평형끼리 비교하므로 예상 가격에는 구에 같은 평형 단지가 거의 없을 때만 씁니다.'}
           </p>
         </details>
       )}

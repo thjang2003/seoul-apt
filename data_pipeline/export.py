@@ -381,6 +381,8 @@ def export_all(
         vr = vout["vr"]
         meta["value"] = {
             **{k: vcfg[k] for k in ("bandwidth_m", "same_gu_only", "gu_prior", "weight_cap", "comparables")},
+            # 같은 평형끼리 비교 (v0.20~): 앱 설명 문구가 이 값으로 바뀐다
+            "same_group": bool(vcfg.get("same_group", False)), "group_prior": vcfg.get("group_prior"),
             "label": vcfg["label"],
             "accuracy": accuracy(vr, ux["n_recent"]),
             "shares": label_shares(vr, vcfg["label"]),

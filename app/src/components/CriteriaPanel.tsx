@@ -4,6 +4,7 @@
 import { activePreset, applyPreset, backtestNote, changedCount, groupOf, PRICE_GROUP, signalOf, evidenceSetting, type CritSettings, type SavedSettings, type ScoreMode } from '../lib/score';
 import { MINUS } from '../lib/format';
 import type { Backtest, Criterion, Dir, Meta } from '../lib/types';
+import { condText, peerText } from '../lib/value';
 import { BucketTable } from './BucketTable';
 import { Seg } from './Seg';
 
@@ -162,8 +163,8 @@ export function CriteriaPanel({ meta, set, saved, bt, onChange, bal, smode, onOp
               )}
               {c.key === 'vr' && meta.value && (
                 <p className="note">
-                  지금 기준 가격이 예상 가격(같은 구에서 가까운 단지들의 시세를 이 단지 조건 — 연식·세대수·평형·역·언덕·초등학교·학원·업무지구
-                  — 으로 고친 값)보다 낮으면 −, 높으면 +입니다. ±{Math.round(meta.value.label.high * 100)}% 안은 &quot;비슷함&quot;으로 봅니다.
+                  지금 기준 가격이 예상 가격({peerText(meta.value)}의 시세를 이 단지 조건 — {condText(meta.value)} — 으로 고친
+                  값)보다 낮으면 −, 높으면 +입니다. ±{Math.round(meta.value.label.high * 100)}% 안은 &quot;비슷함&quot;으로 봅니다.
                   동·향·조망·브랜드·관리 상태·재건축 기대처럼 넣지 못한 조건 때문에 자기 단지를 빼고 맞혀 본 오차가 가운데{' '}
                   {Math.round(meta.value.accuracy.median * 100)}%입니다.
                   {c.hold && s.dir === 'low' && c.hold.low != null && !ev && (

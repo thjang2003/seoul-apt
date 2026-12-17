@@ -413,11 +413,15 @@ export interface MacroMeta {
   hikes: [string, string][];
 }
 
-/** 조건 대비 가격: 같은 구 주변 단지 시세를 이 단지 조건으로 고친 예상 가격과 지금 기준 가격 비교 */
+/** 조건 대비 가격: 같은 구 주변 단지(v0.20~ 같은 평형만) 시세를 이 단지 조건으로 고친 예상 가격과 지금 기준 가격 비교 */
 export interface ValueMeta {
   bandwidth_m: number;
   same_gu_only: boolean;
   gu_prior: number;
+  /** 같은 평형(면적 그룹)끼리만 비교 (v0.20~). 없으면 v0.19까지처럼 모든 평형을 섞고 평형 차이를 보정 */
+  same_group?: boolean;
+  /** 같은 구·같은 평형 평균을 구 평균 쪽으로 당기는 무게(거래 건수어치, v0.20~) */
+  group_prior?: number;
   weight_cap: number;
   comparables: number;
   /** 표현 경계: very_low 미만 많이 낮음, low 미만 낮은 편, high 이상 높은 편, very_high 이상 많이 높음 */

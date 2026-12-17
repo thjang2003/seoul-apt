@@ -92,3 +92,58 @@ def test_accuracy_labels_and_effects():
     eff = dict(effects(fit, CFG, YEAR))
     assert abs(eff["세대수 300 → 1,000세대"] - (math.exp(0.15 * math.log(1000 / 300)) - 1)) < 0.03
     assert abs(eff["전용 59형 → 84형(㎡당)"] - (math.exp(-0.1) - 1)) < 0.02
+
+
+# ---- 같은 평형끼리 비교 (v0.20, 2026-12-17 사용자 요청: "조건 대비 가격을 비교할 때 같은 평형대로 비교해 주세요") ----
+SG = {**CFG, "same_group": True, "group_prior": 3}
+
+
+def _units_gap(seed: int = 1) -> pd.DataFrame:
+    """_units와 같은 격자인데 84형의 ㎡당 할인이 동네마다 다르다: 서쪽(i < 6) −20%, 동쪽 0%. 서울 평균(−10%)으로 고치면 쏠린다."""
+    u = _units(seed)
+    i = u["apt_id"].str.split("-").str[1].astype(int)
+    west = (u["area_group"] == "84") & (i < 6)
+    east = (u["area_group"] == "84") & (i >= 6)
+    u.loc[west, "ppm"] *= math.exp(-0.1)
+    u.loc[east, "ppm"] *= math.exp(0.1)
+    return u
+
+
+def test_same_group_uses_only_same_area_group_and_removes_local_gap():
+    u = _units_gap()
+    i = u["apt_id"].str.split("-").str[1].astype(int).to_numpy()
+    far = (i <= 2) | (i >= 9)  # 동네 경계(i = 5·6)에서 300m 넘게 떨어진 단지
+    old, _, _ = condition_value(u, YEAR, CFG)
+    new, comps, fit = condition_value(u, YEAR, SG, top=4)
+    key = pd.MultiIndex.from_frame(u[["apt_id", "area_group"]])
+    e_old = np.abs(np.expm1(old.loc[key, "vr"].to_numpy()))[far]
+    e_new = np.abs(np.expm1(new.loc[key, "vr"].to_numpy()))[far]
+    # 모든 평형을 섞어 서울 평균 평형 차이로 고치면 동네마다 ±5% 안팎 쏠리고, 같은 평형끼리면 거의 0
+    assert np.median(e_old) > 0.03
+    assert np.median(e_new) < 0.01
+    # 비교 단위는 모두 같은 평형, 조건 계수는 그대로 잡힌다
+    assert all(r[1] == g for (_, g), rows in comps.items() for r in rows)
+    assert abs(fit["beta"]["log_hh"] - 0.15) < 0.02 and fit["same_group"] is True
+    # 같은 평형만 비교하므로 조건 보정 배수에는 평형 차이가 없다 (세대수 차이만)
+    for aid, g, _, _, fa, _ in comps[("11110-1-3", "84")]:
+        hh_i = u.loc[(u.apt_id == "11110-1-3") & (u.area_group == "84"), "hh"].iloc[0]
+        hh_j = u.loc[(u.apt_id == aid) & (u.area_group == g), "hh"].iloc[0]
+        assert abs(math.log(fa) - 0.15 * math.log(hh_i / hh_j)) < 0.03
+
+
+def test_same_group_without_nearby_same_group_uses_gu_group_average():
+    u = _units()
+    # 114형은 첫 번째 구 서쪽 끝과 동쪽 끝(1,100m 떨어짐, 1km 넘으면 무게 0) 두 단지에만 있다. ㎡당 59형보다 −15%
+    extra = []
+    for aid in ("11110-0-0", "11110-11-5"):
+        r = u[(u.apt_id == aid) & (u.area_group == "59")].iloc[0].to_dict()
+        r.update(area_group="114", ppm=r["ppm"] * math.exp(-0.15))
+        extra.append(r)
+    u = pd.concat([u, pd.DataFrame(extra)], ignore_index=True)
+    out, comps, _ = condition_value(u, YEAR, SG, top=4)
+    for aid in ("11110-0-0", "11110-11-5"):
+        row = out.loc[(aid, "114")]
+        assert row["ws"] == 0 and row["prior"] == 1  # 주변에 같은 평형이 없어 구의 같은 평형 평균만 쓴다
+        assert comps[(aid, "114")] == []
+        # 구의 114형 평균(다른 한 단지)으로 맞혀 위치 차이(1,100m × 0.2%/100m ≈ 2%)와 세대수 보정 오차 안
+        assert abs(np.expm1(row["vr"])) < 0.06
