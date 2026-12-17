@@ -1,4 +1,5 @@
 // 정적 JSON 읽기. 아티팩트처럼 하위 경로에 올려도 되도록 상대 경로로 부른다.
+import type { BaseMapFile, PointsFile, RoadsFile } from './map';
 import type { Backtest, DetailFile, LineFile, ListFile, Meta, NowCheck } from './types';
 
 const BASE = './data/';
@@ -44,6 +45,7 @@ const nowChecks = new Map<string, Promise<NowCheck>>();
 const lists = new Map<string, Promise<ListFile>>();
 const details = new Map<string, Promise<DetailFile>>();
 const lineFiles = new Map<string, Promise<LineFile>>();
+const mapFiles = new Map<string, Promise<unknown>>();
 
 export const loadMeta = () => cached(metas, 'meta', () => fetchJson<Meta>('meta.json'));
 /** 점수 기준 검증 요약 (없어도 앱은 동작한다) */
@@ -55,3 +57,7 @@ export const loadDetail = (code: string, onProgress?: (bytes: number) => void) =
   cached(details, code, () => fetchJson<DetailFile>(`detail/${code}.json`, onProgress));
 /** 지하철 노선 파일: 역 순서와 역마다 가까운 단지 (v0.17~) */
 export const loadLine = (id: string) => cached(lineFiles, id, () => fetchJson<LineFile>(`lines/${id}.json`));
+/** 지도 (v0.22~): 바탕 지도(구 경계·물·녹지·큰길·지하철), 작은 길(확대했을 때), 단지 위치 */
+export const loadMapBase = () => cached(mapFiles, 'base', () => fetchJson<BaseMapFile>('map/base.json')) as Promise<BaseMapFile>;
+export const loadMapRoads = () => cached(mapFiles, 'roads', () => fetchJson<RoadsFile>('map/roads.json')) as Promise<RoadsFile>;
+export const loadMapPoints = () => cached(mapFiles, 'points', () => fetchJson<PointsFile>('map/points.json')) as Promise<PointsFile>;

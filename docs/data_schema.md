@@ -35,6 +35,7 @@
 | `lines` | 지하철 노선으로 찾기(있을 때만, v0.17~, `config/lines.yaml`, `docs/lines.md`): `radius` 역에서 직선거리 선택지 `{options, default}`(m), `max_m` 노선 파일에 실은 단지의 최대 직선거리(m), `transfer_max_m` 같은 이름 다른 노선 역을 환승역으로 보는 거리(m), `items` 고를 수 있는 노선(설정 순서) `[{id, name, color, ns 실린 역 수, nc max_m 안 단지 수, gus 그 단지가 있는 구 코드}]`, `other` 단지가 없어 고를 수 없는 노선 `[{id, name, color}]`(환승 표시용), `built_at`·`source` 역 순서 표를 만든 시각과 출처 |
 | `value` | 조건 대비 가격(있을 때만, v0.15~, `docs/value.md`): `bandwidth_m`·`same_gu_only`·`gu_prior`·`weight_cap`·`comparables` 계산 기준(`config/value.yaml`), `same_group` 같은 평형(면적 그룹)끼리만 비교하는지·`group_prior` 같은 구·같은 평형 평균을 구 평균 쪽으로 당기는 무게(v0.20~, 없으면 모든 평형을 섞어 비교한 v0.19까지 자료), `comp_min_hh` 비교 단지 최소 세대수·`comparable_units` 비교에 쓸 수 있는 단위 수(v0.21~, 0이거나 없으면 제한 없음), `label` 화면 표현 경계 `{low, high, very_low, very_high}`, `accuracy` 자기 단지를 빼고 맞힌 오차 `{median, by_n: [[거래 수 구간, 오차 중위, 단위 수], ...], units, by_hh: [[세대수 구간 이름, 오차 중위, 단위 수, 'big'·'small'·'unknown'], ...]}` (`by_hh`는 v0.21~: 최소 세대수 이상·미만·세대수 정보 없음), `shares` 표현별 단위 비율, `effects` 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 `[[설명, 배수 − 1], ...]`, `units`·`dongs` 회귀에 쓴 단위·법정동 수 |
 | `solo` | 나홀로 아파트 판정(있을 때만, v0.19~, `config/solo.yaml`, `docs/solo.md`): `radius_m` 주변 단지를 찾는 직선 반경(m), `multi_dong` 이 동 수 이상인 단지를 주변 아파트 단지로 셈, `trade_since` 실거래 신고 동 이름을 센 기간의 시작일, `zone` 상업지역 판정 자료 `{source, date}`(없으면 null), `built_at` 판정 표를 만든 시각, `counts` 앱 목록 단지 기준 `{complexes, judged 판정한 단지, one 1개 동, solo 나홀로, by_source 동 수 출처별 단지 수}` |
+| `map` | 지도(있을 때만, v0.22~, `config/basemap.yaml`, `docs/map.md`): `release` Overture 배포본, `fetched` 바탕 자료를 받은 날 `[처음, 마지막]`, `built_at` 바탕 지도를 만든 시각, `attribution` 화면에 적는 출처, `v` 파일 형식 번호(앱이 아는 번호와 다르면 지도를 쓰지 않음), `points` 위치 점이 있는 단지 수, `bytes` 파일 크기 `{base, roads}`(바이트, 작은 길 파일이 없으면 `roads`는 null) |
 
 ## list/{구코드}.json — 목록
 
@@ -144,6 +145,27 @@
 | `r` | 이 역부터 새 구간: `{f: 갈라지거나 이어지는 역, k: 'b' 갈라짐 / 'c' 이어짐, nm: 갈래 이름(있을 때)}`. 실린 첫 역에는 달지 않는다 |
 | `lp` | 순환: 이 역 다음은 `lp` 역으로 이어진다 |
 | `c` | `[[단지 ID, 직선거리 m], ...]` 이 노선에서 이 역이 가장 가까운 단지(`max_m` 안, 가까운 순). 단지 ID는 목록의 `id` |
+
+## map/ — 지도 (v0.22~)
+
+바탕 지도 `base.json`·`roads.json`은 `scripts/build_basemap_v1.py`가, 단지 위치 `points.json`은 `scripts/build_app_data_v2.py`가 만든다(설명은 `docs/map.md`).
+좌표는 모두 같은 **평면 좌표**(m, 정수): x = (경도 − `proj.lon0`) × `proj.kx`, y = (`proj.lat0` − 위도) × `proj.ky`(y는 아래쪽이 +).
+선·고리 `Enc`는 `[x0, y0, dx1, dy1, …]`(첫 점 + 앞 점과의 차이)이고 고리는 닫는 점을 빼고 적는다. 칸 `[x0, y0, x1, y1, 도형들]`은 2.5km 칸으로, 선은 칸 경계로 자르고 면은 대표점이 든 칸에 통째로 넣는다.
+
+| 파일 · 키 | 뜻 |
+|---|---|
+| `base.json` `v`, `proj`, `size`, `seoul`, `cell` | 형식 번호, 평면 좌표 기준 `{lon0, lat0, kx, ky}`, 받은 범위 크기 `[가로, 세로]`(m, 범위는 (0, 0)~`size`), 서울 범위 `[x0, y0, x1, y1]`, 칸 크기(m) |
+| `base.json` `adm` | 행정 경계선 `{o: 서울 바깥 경계, g: 구 사이, n: 이웃 시·군·구끼리}` 각각 `Enc` 목록 (같은 경계는 한 번만) |
+| `base.json` `gu` | 서울 구 `[{c 구코드, n 이름, l 이름 자리 [x, y], f 면 [[바깥 고리, 구멍…], …]}]` |
+| `base.json` `nb` | 이웃 시·군·구 이름과 자리 `[{n, l}]` (범위 안 2㎢ 이상 보이는 곳만) |
+| `base.json` `water`, `green` | 물·녹지 면 칸 목록 (칸의 도형 = `[바깥 고리, 구멍…]`) |
+| `base.json` `stream` | 이름 있는 하천 선 칸 목록 |
+| `base.json` `road` | 큰길 선 칸 목록 `{m: 고속·도시고속도로, p: 주간선}` (같은 이름끼리 이어 붙임) |
+| `base.json` `lines` | 지하철 노선 `[{id, name, color, p: 구간별 Enc}]` (역 사이를 곧게 이은 선, `config/lines.yaml` 순서) |
+| `base.json` `st` | 역 `[{n 이름, m: [[노선 id, x, y], …]}]` (이름으로 묶은 405곳, 환승역은 노선마다 점) |
+| `base.json` `info` | `{release, fetched, built_at, attribution}` (meta `map`과 같음) |
+| `roads.json` | `{v, road: {s: 보조간선, t: 집산도로}}` 선 칸 목록. 앱은 확대했을 때만 받는다 |
+| `points.json` | `{id: [단지 ID…](정렬), xy: [x0, y0, x1, y1, …]}` 앱 목록 단지 중 좌표가 있는 단지(목록의 `id`와 같음) |
 
 ## now_check.json — 지금 기준 가격 과거 검증 (v0.8~)
 

@@ -14,6 +14,7 @@ import { BAND_NAMES, valueBand, vrPct } from '../lib/value';
 import { CagrBars } from './CagrBars';
 import { ComplexSection } from './ComplexSection';
 import { LocationSection } from './LocationSection';
+import { DetailMap, type LineSel } from './ResultMap';
 import { SoloSection } from './SoloSection';
 import { MarketSection } from './MarketSection';
 import { CostList } from './CostList';
@@ -36,6 +37,10 @@ interface Props {
   match: Match | null;
   rank: number;
   total: number;
+  /** 지금 조건의 검색 결과 (상세 지도에 다른 단지로, v0.22~) */
+  matches: Match[];
+  /** 노선으로 찾기: 고른 노선과 반경 (지도에 표시) */
+  lineSel: LineSel | null;
   /** 내 조건으로 찾기의 예산 (현금 + 증여세를 뺀 증여 + 대출) */
   budget: number;
   set: CritSettings;
@@ -62,7 +67,7 @@ function firstFullYear(meta: Meta) {
 /** 기간별 표에 보여 줄 창: 최근, 1·2·3·5·10년 전 */
 const PERIOD_KS = [0, 1, 2, 3, 5, 10];
 
-export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, total, budget, set, bt }: Props) {
+export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, total, matches, lineSel, budget, set, bt }: Props) {
   const [det, setDet] = useState<DetailUnit | null | undefined>(undefined);
   const [names, setNames] = useState<Record<string, string>>({});
   const [cx, setCx] = useState<ComplexInfo | null>(null);
@@ -180,6 +185,18 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
               {det?.road ? ` · ${det.road}` : ''} · {gl}{py ? `(${py})` : ''} 전용 {area(unit.amin, unit.amax)} ·{' '}
               {unit.b ? `${unit.b}년 준공` : '준공연도 미상'}
               {unit.hh ? ` · ${num(unit.hh)}세대` : ''}
+              {meta.map && meta.location && (
+                <>
+                  {' · '}
+                  <button
+                    type="button"
+                    className="maplink"
+                    onClick={() => document.getElementById('loc')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  >
+                    지도에서 위치 보기 ↓
+                  </button>
+                </>
+              )}
             </p>
           )}
         </div>
@@ -486,7 +503,24 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
             <div className="block">
               <ComplexSection meta={meta} cx={cx} />
               <SoloSection meta={meta} sl={sl} />
-              <LocationSection meta={meta} lc={lc} gap={meta.kapt != null} />
+              <LocationSection
+                meta={meta}
+                lc={lc}
+                gap={meta.kapt != null}
+                map={
+                  meta.map && unit && lc ? (
+                    <DetailMap
+                      meta={meta}
+                      id={id}
+                      name={unit.nm}
+                      lc={lc}
+                      matches={matches}
+                      lineSel={lineSel}
+                      labels={new Map(meta.area_groups.map((a) => [a.key, a.label]))}
+                    />
+                  ) : null
+                }
+              />
               <RelSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} gap={meta.kapt != null} />
               <MarketSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} bt={bt} set={set} />
 

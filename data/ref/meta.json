@@ -246,5 +246,32 @@
     "group": 240
    }
   }
+ },
+ "map": {
+  "release": "2026-12-16.0",
+  "fetched": [
+   "2026-12-17",
+   "2026-12-17"
+  ],
+  "built_at": "2026-12-17T20:52:16+09:00",
+  "attribution": "© OpenStreetMap 기여자 (ODbL), Overture Maps Foundation",
+  "sizes": {
+   "map/base.json": 449828,
+   "map/roads.json": 157442
+  },
+  "points": {
+   "water": 3490,
+   "stream": 2598,
+   "green": 15841,
+   "road_m": 9554,
+   "road_p": 9858,
+   "road_s": 8570,
+   "road_t": 8384,
+   "adm": 4736
+  },
+  "lines": 22,
+  "stations": 405,
+  "gu": 25,
+  "neighbors": 19
  }
 }

@@ -1,0 +1,51 @@
+# 지도 바탕 자료 (v0.22, CLAUDE.md 11-21)
+# 2026-12-17 사용자 요청: "아파트 이름만 보고 이 아파트의 위치가 어디인지 아는 사람은 거의 없습니다. 검색 결과로 나오는 단지들을 지도에서
+#   위치를 찍어 주고 지하철역과 함께 어디인지 보여 줄 수 있도록 … 그 지도도 확대 축소가 가능해서 확대하면 더 정밀하게 위치를 볼 수 있도록"
+#
+# 앱(claude.ai 아티팩트)은 바깥 지도 타일·지도 API를 부를 수 없다(Content-Security-Policy: connect-src 'self', img-src data: blob:,
+# 스크립트는 자기 파일과 cdn.jsdelivr.net/npm만). 그래서 바탕 지도를 정적 JSON(app/public/data/map/)으로 만들어 앱 안에서 그린다.
+#
+# 자료: Overture Maps Foundation 배포본(https://docs.overturemaps.org, 아마존 S3 공개 버킷, 인증키 없음)
+#   구 경계 divisions/division_area(county), 물 base/water, 숲 base/land, 공원 base/land_use, 도로 transportation/segment
+#   2026-12-17 확인: 이 범위에서 쓰는 레이어(서울 25개 구 경계, 물, 숲, 공원, 도로)는 모두 OpenStreetMap(ODbL 1.0)에서 왔다(sources 열)
+#   → 화면에 "© OpenStreetMap 기여자 (ODbL), Overture Maps Foundation"을 적는다(attribution)
+# 지하철 노선·역은 이 프로젝트의 역 표(data/ref/stations.csv, line_stations.csv)로 그린다(역 사이를 곧게 이음, 실제 선로 모양 아님)
+release: "2026-12-16.0"
+bucket: overturemaps-us-west-2
+region: us-west-2
+# 받는 범위 [서쪽 경도, 남쪽 위도, 동쪽 경도, 북쪽 위도]: 서울(경도 126.764~127.184, 위도 37.413~37.715) 바깥으로 3km 안팎
+bbox: [126.73, 37.385, 127.22, 37.745]
+# 평면 좌표(m, 정수): x = (경도 − lon0) × 111,320 × cos(lat_ref), y = (lat0 − 위도) × 110,574 (y는 아래쪽이 +)
+# 서울 안에서 거리 오차 0.2% 안 (위도 37.41~37.72에서 cos 변화)
+projection: {lon0: 126.73, lat0: 37.745, lat_ref: 37.565}
+attribution: "© OpenStreetMap 기여자 (ODbL), Overture Maps Foundation"
+# 서울 경계 밖으로 이 거리까지만 그린다(m). 밖은 빈 바탕
+clip_buffer_m: 1500
+# 칸 크기(m): 선은 칸 경계로 자르고 면은 대표점이 든 칸에 묶는다. 앱은 화면에 보이는 칸만 그린다
+grid_m: 2500
+# 지하철 선: 이웃한 두 역 사이가 이보다 멀면 끊는다(m). 역 표에 없는 서울 밖 역을 건너뛰어 곧은 선이 엉뚱하게
+# 그어지는 곳(2026-12-17: 수인분당선 야탑–소래포구 34.9km 하나. 다음으로 먼 4호선 오남–별내별가람 7.8km는 실제로 이웃한 역)
+subway_max_gap_m: 10000
+layers:
+  gu:
+    simplify_m: 8              # 구 경계 단순화 허용 오차
+  water:
+    # 면: 이 종류만, 면적 2만㎡(약 140m × 140m) 이상. 바다(ocean)는 범위 밖이라 뺀다
+    classes: [river, water, lake, reservoir, pond, canal, basin, stream]
+    min_area_m2: 20000
+    simplify_m: 6
+    # 선: 이름 있는 하천을 이름마다 이어 붙여 1.5km 이상만 (중랑천·탄천·양재천·홍제천 등)
+    line_classes: [river, stream, canal, drain, ditch]
+    line_min_m: 1500
+    line_simplify_m: 6
+  green:
+    # 숲(base/land: forest) + 공원·보호구역·묘지(base/land_use)를 합쳐 10만㎡(10ha) 이상인 덩어리만
+    land_subtypes: [forest]
+    land_use_subtypes: [park, protected, cemetery]
+    min_area_m2: 100000
+    simplify_m: 15
+  roads:
+    # 큰길(처음부터 그림): 고속도로·도시고속도로(motorway·trunk)와 주간선(primary)
+    major: {classes: [motorway, trunk, primary], simplify_m: 6}
+    # 작은 길(확대하면 따로 받음, map/roads.json): 보조간선(secondary)·집산도로(tertiary)
+    minor: {classes: [secondary, tertiary], simplify_m: 4}

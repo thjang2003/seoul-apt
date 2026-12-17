@@ -308,6 +308,8 @@ export interface Meta {
   macro?: MacroMeta;
   /** 지하철 노선으로 찾기 (v0.17~, data/ref/line_stations.csv와 단지 좌표가 있을 때만) */
   lines?: LinesMeta;
+  /** 지도 바탕 자료 (map/base.json이 있을 때만, v0.22~) */
+  map?: MapMeta;
   /** 나홀로 아파트 판정 기준 (v0.19~, data/ref/complex_solo.csv가 있을 때만) */
   solo?: SoloMeta;
 }
@@ -736,4 +738,15 @@ export interface LocationMeta {
   walk_m: number;
   walk_note: string;
   dem_attribution: string;
+}
+
+/** 지도 바탕 자료: Overture Maps 배포본(OpenStreetMap 기반)과 받은 날·만든 때·출처 표기, 위치 점 수 (v0.22~) */
+export interface MapMeta {
+  release: string | string[];
+  fetched: [string, string];
+  built_at: string;
+  attribution: string;
+  v: number;
+  points: number;
+  bytes: { base: number; roads: number | null };
 }

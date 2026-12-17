@@ -120,8 +120,9 @@ export default function App() {
 
   const update = (p: Partial<Inputs>) => {
     setInp((o) => ({ ...o, ...p }));
-    // 찾기 방식만 바꾸면 예시 입력값 표시는 그대로 둔다
-    if (!(Object.keys(p).length === 1 && 'mode' in p)) setSample(false);
+    // 찾기 방식·보기만 바꾸면 예시 입력값 표시는 그대로 둔다
+    const keys = Object.keys(p);
+    if (!keys.every((k) => k === 'mode' || k === 'rview' || k === 'lview')) setSample(false);
     setShown(PAGE);
     setOpenSt(new Set());
     listY.current = 0;
@@ -239,6 +240,8 @@ export default function App() {
         match={mi >= 0 ? matches[mi] : null}
         rank={mi >= 0 ? 1 + matches.filter((m) => m.score != null && m.score > (matches[mi].score ?? -1)).length : 0}
         total={matches.length}
+        matches={matches}
+        lineSel={byLine ? { ids: lineSel.map((x) => x.id), radius } : null}
         budget={afford.budget}
         set={set}
         bt={bt}

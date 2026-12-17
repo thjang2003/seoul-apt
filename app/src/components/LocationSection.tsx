@@ -1,15 +1,29 @@
-// 상세 "위치": 가까운 역·직선거리·역과 높이 차 (v0.9~). 값은 근사치이며 출처를 함께 적는다
+// 상세 "위치": 지도(v0.22~), 가까운 역·직선거리·역과 높이 차 (v0.9~). 값은 근사치이며 출처를 함께 적는다
+import type { ReactNode } from 'react';
 import { commuteRows, locationRows, schoolRows } from '../lib/location';
 import type { LocationInfo, Meta } from '../lib/types';
 
-export function LocationSection({ meta, lc, gap }: { meta: Meta; lc: LocationInfo | null | undefined; gap: boolean }) {
+export function LocationSection({
+  meta,
+  lc,
+  gap,
+  map,
+}: {
+  meta: Meta;
+  lc: LocationInfo | null | undefined;
+  gap: boolean;
+  /** 위치 지도 (v0.22~) */
+  map?: ReactNode;
+}) {
   const m = meta.location;
   if (!m) return null;
   const cls = gap ? 'gap' : undefined;
   if (!lc) {
     return (
       <>
-        <h2 className={cls}>위치</h2>
+        <h2 className={cls} id="loc">
+          위치
+        </h2>
         <p className="note">
           이 단지는 위치를 찾지 못했습니다(재개발 뒤 지번이 바뀐 단지 등). 역까지 거리와 언덕 기준은 {meta.score.missing_percentile}점으로
           계산합니다.
@@ -19,7 +33,10 @@ export function LocationSection({ meta, lc, gap }: { meta: Meta; lc: LocationInf
   }
   return (
     <>
-      <h2 className={cls}>위치</h2>
+      <h2 className={cls} id="loc">
+        위치
+      </h2>
+      {map}
       <table className="kv">
         <tbody>
           {locationRows(lc, m.walk_m).map(([k, v]) => (

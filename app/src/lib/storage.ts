@@ -12,6 +12,9 @@ export type Where = 'gu' | 'line';
 /** 노선으로 찾을 때 목록 보기: 역 순서(station) / 한 줄로 정렬(flat) */
 export type LineView = 'station' | 'flat';
 
+/** 결과 보기: 목록(list) / 지도(map) (v0.22~) */
+export type ResultView = 'list' | 'map';
+
 export interface Inputs extends Filters {
   /** 찾기 방식: 가격대로 찾기 / 내 조건으로 찾기 */
   mode: Mode;
@@ -24,6 +27,8 @@ export interface Inputs extends Filters {
   radius: number;
   /** 노선으로 찾을 때 목록 보기 */
   lview: LineView;
+  /** 결과를 목록으로 볼지 지도로 볼지 (v0.22~) */
+  rview: ResultView;
   /** 보유 현금(만원) */
   cash: number;
   /** 대출 가능 금액(만원, 직접 입력) */
@@ -70,6 +75,7 @@ export const SAMPLE: Inputs = {
   lines: [],
   radius: 800,
   lview: 'station',
+  rview: 'list',
   cash: 30000,
   loan: 40000,
   lmode: 'direct',
@@ -146,6 +152,7 @@ export function sanitize(raw: unknown): Inputs | null {
     lines: strs(r.lines, /^[0-9a-z]{1,6}$/),
     radius: int(r.radius, 5000) || 800,
     lview: r.lview === 'flat' ? 'flat' : 'station',
+    rview: r.rview === 'map' ? 'map' : 'list',
     cash: int(r.cash, 99_999_999) ?? 0,
     loan: int(r.loan, 99_999_999) ?? 0,
     lmode: r.lmode === 'income' ? 'income' : 'direct',

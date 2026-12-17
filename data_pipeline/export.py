@@ -6,6 +6,7 @@
 - detail/{구코드}.json  상세 화면용 분기·연 시계열, 기간별 중위가, 전고점, 최근 거래 내역,
                        단지 정보(cx: 공동주택 단지 정보와 연결된 단지만 — 세대수·동수·사용승인일·주차 등)
 - lines/{노선id}.json   지하철 노선으로 찾기: 역 순서·구간·환승과 역마다 가까운 단지·직선거리 (v0.17~)
+- map/points.json      지도: 앱 목록 단지의 위치(바탕 지도 map/base.json과 같은 평면 좌표, base.json이 있을 때만, v0.22~)
 - 나홀로 아파트 판정(v0.19~): 목록 dn·so, 상세 sl, meta.solo (data/ref/complex_solo.csv, scripts/build_solo_v1.py)
 
 키 이름은 파일 크기를 줄이려고 짧게 썼고, 뜻은 docs/data_schema.md에 적어 두었다.
@@ -20,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .basemap import Proj, points_obj
 from .commute import load_commute
 from .lines import line_files, lines_config, load_line_stations, usable_stations
 from .location import REF_DIR, load_location
@@ -410,6 +412,18 @@ def export_all(
         if lfiles:
             meta["lines"] = {**lmeta, "built_at": ref_meta.get("lines", {}).get("built_at"),
                              "source": ref_meta.get("lines", {}).get("source")}
+    # 지도 (v0.22~): 바탕 지도(map/base.json, scripts/build_basemap_v1.py)가 있으면 앱 목록 단지의 위치 점(map/points.json,
+    # 같은 평면 좌표)을 쓰고 meta.map을 단다. 바탕 지도가 없으면 앱은 지도 보기를 숨긴다
+    base_path = out_dir / "map" / "base.json"
+    if base_path.exists() and loc_rows:
+        bm = json.loads(base_path.read_text(encoding="utf-8"))
+        listed = set(units["apt_id"])
+        pts = points_obj(loc_df[loc_df["id"].isin(listed)][["id", "lat", "lon"]], Proj(**bm["proj"]))
+        sizes["map/points.json"] = _dump(out_dir / "map" / "points.json", pts)
+        meta["map"] = {**bm.get("info", {}), "v": bm.get("v"), "points": len(pts["id"]),
+                       "bytes": {"base": base_path.stat().st_size,
+                                 "roads": (out_dir / "map" / "roads.json").stat().st_size
+                                 if (out_dir / "map" / "roads.json").exists() else None}}
     sizes["meta.json"] = _dump(out_dir / "meta.json", meta)
     return sizes
 

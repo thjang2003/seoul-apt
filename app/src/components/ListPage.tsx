@@ -7,11 +7,12 @@ import { lineLookup, meters, runText, stationRows, withRo, type Near } from '../
 import { conditionText, isSolo, priceOf, type Afford, type Match, type SortKey } from '../lib/recommend';
 import { aptHash } from '../lib/route';
 import { balanceOf, type CritSettings } from '../lib/score';
-import type { Inputs, LineView } from '../lib/storage';
+import type { Inputs, LineView, ResultView } from '../lib/storage';
 import type { Backtest, LineFile, LineItem, Meta, Unit, ValueMeta } from '../lib/types';
 import { BAND_NAMES, condText, peerText, valueBand, vrPct } from '../lib/value';
 import { CriteriaPanel } from './CriteriaPanel';
 import { rangeText } from './Home';
+import { ResultMap } from './ResultMap';
 import { Seg } from './Seg';
 
 /** 역 순서로 볼 때 역마다 먼저 보여 줄 후보 수 */
@@ -20,6 +21,12 @@ const PER_ST = 3;
 const LVIEWS: [LineView, string][] = [
   ['station', '역 순서로'],
   ['flat', '정렬 순서로'],
+];
+
+/** 결과 보기 (v0.22~) */
+const RVIEWS: [ResultView, string][] = [
+  ['list', '목록'],
+  ['map', '지도'],
 ];
 
 /** 노선으로 찾기 자료 (구로 찾으면 null) */
@@ -59,6 +66,8 @@ function Row({
   asOf,
   vlab,
   stn,
+  no,
+  more,
 }: {
   m: Match;
   label: string;
@@ -70,6 +79,9 @@ function Row({
   vlab?: ValueMeta['label'];
   /** 역 표시를 바꿀 때 (노선으로 찾기: 고른 노선의 역·거리). 없으면 모든 노선 중 가장 가까운 역 */
   stn?: string;
+  /** 지도 번호 (지도로 볼 때, v0.22~)와 같은 단지의 다른 평형 수 */
+  no?: number;
+  more?: number;
 }) {
   const u = m.u;
   const flags = unitFlags(u, asOf);
@@ -83,7 +95,15 @@ function Row({
     <li>
       <a className="row" href={'#' + aptHash(u.gu, u.id, u.g)}>
         <div className="r1">
-          <span className="nm">{u.nm}</span>
+          <span className="nm">
+            {no != null && (
+              <span className="mk no" aria-label={`지도 ${no}번`}>
+                {no}
+              </span>
+            )}
+            {u.nm}
+            {more ? <span className="more2"> 외 {more}개 평형</span> : null}
+          </span>
           <span className="price">{eok(priceOf(u))}</span>
         </div>
         <div className="r2">
@@ -139,7 +159,9 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
     .join('·');
   const guNames = inp.gus.map((c) => meta.regions.find((r) => r.code === c)?.name ?? c);
   const lname = useMemo(() => lineLookup(meta.lines), [meta]);
-  const byStation = lines != null && inp.lview === 'station';
+  // 지도로 보기 (v0.22~): 바탕 지도 자료가 있을 때만
+  const showMap = inp.rview === 'map' && meta.map != null;
+  const byStation = lines != null && inp.lview === 'station' && !showMap;
   // 역 순서 보기: 고른 노선마다 역 순서대로 후보를 묶는다 (후보는 정렬 순서 그대로)
   const lineBlocks = useMemo(
     () =>
@@ -167,9 +189,11 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
     return `${lname.get(n0.line)?.name ?? ''} ${n0.st}역 ${num(n0.m)}m${more > 0 ? ` 외 ${more}개 노선` : ''}`;
   };
   const where = lines ? `${lines.sel.map((x) => x.name).join('·')} 역 ${meters(lines.radius)} 안` : null;
-  const rowOf = (m: Match, stn?: string) => (
+  const rowOf = (m: Match, stn?: string, no?: number, more?: number) => (
     <Row
       key={m.u.id + '|' + m.u.g}
+      no={no}
+      more={more}
       m={m}
       label={labels.get(m.u.g) ?? `${m.u.g}형`}
       py={unitPyeong(m.u.amin, m.u.amax, meta.area_pyeong)}
@@ -251,7 +275,13 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
                 나홀로 아파트 빼기
               </label>
             )}
-            {lines && (
+            {meta.map && (
+              <div className="lview">
+                <span>결과</span>
+                <Seg label="결과 보기" value={inp.rview} onChange={(v) => update({ rview: v })} options={RVIEWS} />
+              </div>
+            )}
+            {lines && !showMap && (
               <div className="lview">
                 <span>보기</span>
                 <Seg label="목록 보기" value={inp.lview} onChange={(v) => update({ lview: v })} options={LVIEWS} />
@@ -305,7 +335,20 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
 
       <section className="band face">
         <div className="wrap">
-          {matches.length > 0 && byStation ? (
+          {matches.length > 0 && showMap ? (
+            <ResultMap
+              meta={meta}
+              matches={matches}
+              lineSel={lines ? { ids: lines.sel.map((x) => x.id), radius: lines.radius } : null}
+              gus={inp.gus}
+              labels={labels}
+              rowOf={(m, no, mo) => rowOf(m, lines ? nearText(m.u) : undefined, no, mo)}
+              toList={() => {
+                update({ rview: 'list' });
+                window.scrollTo(0, 0);
+              }}
+            />
+          ) : matches.length > 0 && byStation ? (
             lineBlocks.map(({ f, rows, nSt, nComplex: nc }) => (
               <section key={f.id} className="lblock" style={{ '--lc': f.color } as CSSProperties} aria-labelledby={`lh-${f.id}`}>
                 <h2 className="lhead" id={`lh-${f.id}`}>
