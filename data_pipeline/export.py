@@ -383,8 +383,10 @@ def export_all(
             **{k: vcfg[k] for k in ("bandwidth_m", "same_gu_only", "gu_prior", "weight_cap", "comparables")},
             # 같은 평형끼리 비교 (v0.20~): 앱 설명 문구가 이 값으로 바뀐다
             "same_group": bool(vcfg.get("same_group", False)), "group_prior": vcfg.get("group_prior"),
+            # 비교 단지 최소 세대수 (v0.21~, 없거나 0이면 제한 없음)와 비교에 쓸 수 있는 단위 수
+            "comp_min_hh": int(vcfg.get("comp_min_hh") or 0), "comparable_units": vfit.get("comparable_units"),
             "label": vcfg["label"],
-            "accuracy": accuracy(vr, ux["n_recent"]),
+            "accuracy": accuracy(vr, ux["n_recent"], vin.set_index(UNIT)["hh"], vcfg.get("comp_min_hh")),
             "shares": label_shares(vr, vcfg["label"]),
             "effects": effects(vfit, vcfg, int(pd.Timestamp(res["as_of"]).year)),
             "units": vfit["units"], "dongs": vfit["dongs"],

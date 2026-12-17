@@ -1,11 +1,12 @@
 // 상세 "조건 대비 가격" (v0.15~): 지금 기준 가격과 예상 가격(같은 구에서 가까운 단지들의 ㎡당 시세를 이 단지 조건으로 고친 값),
 // 예상에 쓴 주변 단지와 몫, 조건 보정 기준, 정확도와 한계, 구간별 과거 검증. 방법은 docs/value.md.
 // v0.20~: 같은 평형(면적 그룹) 단지끼리만 비교한다(meta.value.same_group, 2026-12-17 사용자 요청).
+// v0.21~: 비교 단지는 세대수가 meta.value.comp_min_hh(200) 이상인 단지만 쓴다(2026-12-17 사용자 요청). 이 단지가 작으면 따로 알린다.
 import { MINUS, num, won } from '../lib/format';
 import { priceOf } from '../lib/recommend';
 import { bucketOf, evidencePoints } from '../lib/score';
 import type { Backtest, DetailUnit, Meta, Unit } from '../lib/types';
-import { BAND_NAMES, condText, sameGroup, valueBand, vrPct } from '../lib/value';
+import { BAND_NAMES, condText, hhClass, minHh, sameGroup, valueBand, vrPct } from '../lib/value';
 import { BucketTable } from './BucketTable';
 
 interface Props {
@@ -58,6 +59,12 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
   const scale = meta.score.evidence?.scale ?? 0.03;
   const sg = sameGroup(vm);
   const gl = groupLabel(unit.g);
+  // 비교 단지 최소 세대수 (v0.21~): 문구에 "200세대 이상"을 넣고, 이 단지가 작거나 세대수를 모르면 오차가 크다고 알린다
+  const mh = minHh(vm);
+  const mhText = mh ? `${mh.toLocaleString('ko-KR')}세대 이상 ` : '';
+  const hc = hhClass(unit.hh, vm);
+  const byHh = vm.accuracy.by_hh ?? [];
+  const accOf = (k: string) => byHh.find((r) => r[3] === k);
 
   return (
     <>
@@ -68,12 +75,21 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
         </b>
       </p>
       <p>
-        지금 기준 가격 {won(cur)}은, 같은 구에서 가까운 {sg ? `같은 평형(${gl}) 단지들` : '단지들'}의 시세를 이 단지 조건({condText(vm, true)})으로
+        지금 기준 가격 {won(cur)}은, 같은 구에서 가까운 {mhText}{sg ? `같은 평형(${gl}) 단지들` : '단지들'}의 시세를 이 단지 조건({condText(vm, true)})으로
         고친 예상 가격 {won(unit.ve)}
         {Math.round(v * 100) === 0 ? '과 거의 같습니다' : `보다 ${Math.abs(Math.round(v * 100))}% ${v < 0 ? '낮습니다' : '높습니다'}`}.
         ±{Math.round(vm.label.high * 100)}% 안은 &quot;비슷함&quot;, ±{Math.round(vm.label.very_high * 100)}%를 넘으면 &quot;많이&quot;로
         적습니다.
       </p>
+      {(hc === 'small' || hc === 'unknown') && (
+        <p className="note">
+          {hc === 'small' ? `이 단지는 ${num(unit.hh ?? 0)}세대로 ${mh.toLocaleString('ko-KR')}세대보다 작아` : '이 단지는 세대수 정보가 없어(단지 정보에 없는 작은 단지가 대부분)'}{' '}
+          비교 단지({mhText}단지)와 규모가 다릅니다. 큰 단지 시세를 세대수 차이만큼 고쳐 견준 값이라
+          {accOf(hc) && accOf('big')
+            ? ` 덜 정확합니다(자기 단지를 빼고 맞힌 오차 가운데 ${Math.round(accOf(hc)![1] * 100)}%, ${mhText}단지 ${Math.round(accOf('big')![1] * 100)}%).`
+            : ' 덜 정확합니다.'}
+        </p>
+      )}
       {band === 'vlow' && (
         <p className="warn">
           예상보다 많이 낮은 단지는 넣지 못한 조건(재건축·리모델링 진행 상황, 동·층·향, 소형 단지, 대지 지분, 신고 자료 오류 등) 때문인 경우가
@@ -137,7 +153,10 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
               )}
               {prior >= 0.005 && (
                 <tr>
-                  <td>{sg ? `구의 ${gl} 평균 (이 단지 제외)` : '구 평균 (이 단지 제외)'}</td>
+                  <td>
+                    {sg ? `구의 ${gl} 평균 (이 단지 제외)` : '구 평균 (이 단지 제외)'}
+                    {mh > 0 && <small>{mhText}단지</small>}
+                  </td>
                   <td />
                   <td />
                   <td />
@@ -149,12 +168,14 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
         </div>
       )}
       <p className="note">
-        예상 ㎡당 가격은 {sg ? `같은 구의 같은 평형(${gl}) 단지들` : '같은 구 단지들'}(이 단지 제외)의 ㎡당 지금 기준 가격을 이 단지 조건으로 고친
+        예상 ㎡당 가격은 {sg ? `같은 구의 ${mhText}같은 평형(${gl}) 단지들` : `같은 구 ${mhText}단지들`}(이 단지 제외)의 ㎡당 지금 기준 가격을 이 단지 조건으로 고친
         값(×보정 배수)을, 가까울수록 크게(약 {vm.bandwidth_m.toLocaleString('ko-KR')}m에서 몫이 0.6배, {(vm.bandwidth_m * 4).toLocaleString('ko-KR')}m 밖은 0) 최근 거래가 많을수록 크게(최대{' '}
         {vm.weight_cap}건) 평균한 값입니다.{' '}
         {sg
           ? `59형과 84형처럼 평형이 다르면 ㎡당 가격 차이가 동네마다 달라 같은 평형끼리만 견줍니다. 주변에 같은 평형 단지가 적으면 구의 같은 평형 평균 쪽으로 당깁니다.`
           : '주변 단지가 적으면 구 평균 쪽으로 당깁니다.'}{' '}
+        {mh > 0 &&
+          `비교 단지와 구 평균에는 세대수(공동주택 단지 정보, 같은 주소의 임대 포함)가 ${mh.toLocaleString('ko-KR')}세대 이상인 단지만 쓰고, 세대수 정보가 없는 단지도 뺍니다. `}
         표에는 몫이 큰 {vm.comparables}곳까지 보입니다. ㎡당 가격은 만원입니다.
       </p>
       {vm.effects.length > 0 && (
@@ -186,7 +207,8 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
       )}
       <p className="note">
         정확도: 이 방법으로 단지마다 자기 단지를 빼고 맞혀 보면 오차가 가운데 {Math.round(vm.accuracy.median * 100)}%
-        {acc ? `(최근 12개월 거래 ${acc[0]}인 단지 ${Math.round(acc[1] * 100)}%)` : ''}입니다. 동·층·향·조망·브랜드·관리 상태·재건축 기대·학교
+        {acc ? `(최근 12개월 거래 ${acc[0]}인 단지 ${Math.round(acc[1] * 100)}%)` : ''}입니다.
+        {byHh.length > 0 && ` 세대수로 나누면 ${byHh.map((r) => `${r[0]} ${Math.round(r[1] * 100)}%`).join(', ')}입니다.`} 동·층·향·조망·브랜드·관리 상태·재건축 기대·학교
         배정·대지 지분은 넣지 못했습니다. 호가가 아니라 실거래로 만든 추정치이며 사거나 피하라는 뜻이 아닙니다.
       </p>
       {br && bt && (

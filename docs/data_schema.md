@@ -33,7 +33,7 @@
 | `market` | 서울 시장 흐름과 시장 흐름별 과거 기록 기준(v0.16~, `config/market.yaml`, `docs/market.md`): `max_years` 본 해 수, `min_units` 서울·구 변화를 낼 최소 단위 수, `clip` 해마다 차이를 자르는 크기, `min_years` 상승기 탄력·약세기 방어력을 낼 최소 해 수, `phase` 흐름 기준 `{strong, weak, labels: {up, mid, down}}`, `years` 해마다 `[k, 창 시작일, 창 끝일, 서울 같은 단지 기준 변화(창 k+1 → 창 k), 비교 단위 수, 흐름(up/mid/down/null)]`(k 오름차순), `gu` 구별 `{구코드: [[k, 같은 단지 기준 변화(단위가 적으면 null), 단위 수], ...]}`, `coverage` 목록 단위 수와 `mu`·`mw` 값이 있는 단위 수 |
 | `macro` | 금리·주가(있을 때만, v0.16~, 한국은행 ECOS, `scripts/collect_macro_v1.py`): `source`, `fetched_at` 수집 시각, `series` 계열별 `{name, unit, table, stat, item, first, last, months}`, `min_months` 창 평균을 낼 최소 달 수, `dims` 나눠 보기 이름·묶음(`config/macro.yaml`), `years` 해마다 `{k, base_rate·mortgage_rate·ktb3·kospi: [창 평균, 앞 창 대비 변화(코스피는 비율, 금리는 %p)]}`, `hikes` 기준금리를 올리던 기간 `[[첫 인상 달, 마지막 인상 달], ...]`("YYYY-MM") |
 | `lines` | 지하철 노선으로 찾기(있을 때만, v0.17~, `config/lines.yaml`, `docs/lines.md`): `radius` 역에서 직선거리 선택지 `{options, default}`(m), `max_m` 노선 파일에 실은 단지의 최대 직선거리(m), `transfer_max_m` 같은 이름 다른 노선 역을 환승역으로 보는 거리(m), `items` 고를 수 있는 노선(설정 순서) `[{id, name, color, ns 실린 역 수, nc max_m 안 단지 수, gus 그 단지가 있는 구 코드}]`, `other` 단지가 없어 고를 수 없는 노선 `[{id, name, color}]`(환승 표시용), `built_at`·`source` 역 순서 표를 만든 시각과 출처 |
-| `value` | 조건 대비 가격(있을 때만, v0.15~, `docs/value.md`): `bandwidth_m`·`same_gu_only`·`gu_prior`·`weight_cap`·`comparables` 계산 기준(`config/value.yaml`), `same_group` 같은 평형(면적 그룹)끼리만 비교하는지·`group_prior` 같은 구·같은 평형 평균을 구 평균 쪽으로 당기는 무게(v0.20~, 없으면 모든 평형을 섞어 비교한 v0.19까지 자료), `label` 화면 표현 경계 `{low, high, very_low, very_high}`, `accuracy` 자기 단지를 빼고 맞힌 오차 `{median, by_n: [[거래 수 구간, 오차 중위, 단위 수], ...], units}`, `shares` 표현별 단위 비율, `effects` 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 `[[설명, 배수 − 1], ...]`, `units`·`dongs` 회귀에 쓴 단위·법정동 수 |
+| `value` | 조건 대비 가격(있을 때만, v0.15~, `docs/value.md`): `bandwidth_m`·`same_gu_only`·`gu_prior`·`weight_cap`·`comparables` 계산 기준(`config/value.yaml`), `same_group` 같은 평형(면적 그룹)끼리만 비교하는지·`group_prior` 같은 구·같은 평형 평균을 구 평균 쪽으로 당기는 무게(v0.20~, 없으면 모든 평형을 섞어 비교한 v0.19까지 자료), `comp_min_hh` 비교 단지 최소 세대수·`comparable_units` 비교에 쓸 수 있는 단위 수(v0.21~, 0이거나 없으면 제한 없음), `label` 화면 표현 경계 `{low, high, very_low, very_high}`, `accuracy` 자기 단지를 빼고 맞힌 오차 `{median, by_n: [[거래 수 구간, 오차 중위, 단위 수], ...], units, by_hh: [[세대수 구간 이름, 오차 중위, 단위 수, 'big'·'small'·'unknown'], ...]}` (`by_hh`는 v0.21~: 최소 세대수 이상·미만·세대수 정보 없음), `shares` 표현별 단위 비율, `effects` 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 `[[설명, 배수 − 1], ...]`, `units`·`dongs` 회귀에 쓴 단위·법정동 수 |
 | `solo` | 나홀로 아파트 판정(있을 때만, v0.19~, `config/solo.yaml`, `docs/solo.md`): `radius_m` 주변 단지를 찾는 직선 반경(m), `multi_dong` 이 동 수 이상인 단지를 주변 아파트 단지로 셈, `trade_since` 실거래 신고 동 이름을 센 기간의 시작일, `zone` 상업지역 판정 자료 `{source, date}`(없으면 null), `built_at` 판정 표를 만든 시각, `counts` 앱 목록 단지 기준 `{complexes, judged 판정한 단지, one 1개 동, solo 나홀로, by_source 동 수 출처별 단지 수}` |
 
 ## list/{구코드}.json — 목록
@@ -88,8 +88,8 @@
 | `y` | 연도별 `[연도, 중위가, 거래 수]` |
 | `tr` | 최근 거래 `[계약일, 층, 금액, 전용면적, 유형]`. 유형 `중`=중개거래, `직`=직거래, 빈 값=구분 없음(옛 자료) |
 | `nt` | 지금 기준 가격에 쓴 거래 `[계약일, 층, 금액, 전용면적, 보정 배수]` (최근 것부터, v0.8~). 보정 배수 × 금액 = 기준 달 수준 |
-| `vc` | 조건 대비 가격의 비교 단위 `[단지 ID, 면적 그룹, 거리 m, ㎡당 지금 기준 가격(만원), 조건 보정 배수, 몫]` (무게가 큰 순, v0.15~, v0.20~ 같은 면적 그룹만). ㎡당 가격 × 보정 배수 = 이 단지 조건으로 고친 값. 이름은 파일의 `nm` |
-| `vp` | 예상 가격에서 구 평균(이 단지 빼고, v0.20~ 구의 같은 평형 평균)이 차지한 몫 (주변 단지가 적을수록 큼) |
+| `vc` | 조건 대비 가격의 비교 단위 `[단지 ID, 면적 그룹, 거리 m, ㎡당 지금 기준 가격(만원), 조건 보정 배수, 몫]` (무게가 큰 순, v0.15~, v0.20~ 같은 면적 그룹만, v0.21~ 세대수 `comp_min_hh` 이상 단지만). ㎡당 가격 × 보정 배수 = 이 단지 조건으로 고친 값. 이름은 파일의 `nm` |
+| `vp` | 예상 가격에서 구 평균(이 단지 빼고, v0.20~ 구의 같은 평형 평균, v0.21~ `comp_min_hh` 이상 단지만)이 차지한 몫 (주변 단지가 적을수록 큼) |
 | `mh` | 해마다 `[k, 이 단위 변화(창 k+1 → 창 k ㎡당 중위가, 두 창 모두 3건 이상), 같은 구 가운데 대비 차이(±`market.clip`에서 자름, 구 값이 없으면 null)]` (v0.16~). 서울 흐름은 `meta.market.years`의 같은 k |
 
 `cx` — 단지(id)별 공동주택 단지 정보. 국토교통부 공동주택관리정보시스템(K-apt)에 등록된 단지와 주소로 이은 단지만 있다(`docs/complexes.md`).

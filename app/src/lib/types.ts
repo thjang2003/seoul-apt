@@ -414,6 +414,9 @@ export interface MacroMeta {
 }
 
 /** 조건 대비 가격: 같은 구 주변 단지(v0.20~ 같은 평형만) 시세를 이 단지 조건으로 고친 예상 가격과 지금 기준 가격 비교 */
+/** 조건 대비 가격의 세대수 구간: 비교 단지 최소 세대수 이상 / 미만 / 세대수 정보 없음 (v0.21~) */
+export type HhClass = 'big' | 'small' | 'unknown';
+
 export interface ValueMeta {
   bandwidth_m: number;
   same_gu_only: boolean;
@@ -422,12 +425,17 @@ export interface ValueMeta {
   same_group?: boolean;
   /** 같은 구·같은 평형 평균을 구 평균 쪽으로 당기는 무게(거래 건수어치, v0.20~) */
   group_prior?: number;
+  /** 비교 단지 최소 세대수 (v0.21~, 2026-12-17 사용자 요청). 0이거나 없으면 제한 없음 */
+  comp_min_hh?: number;
+  /** 비교에 쓸 수 있는 단위(단지 × 평형) 수 (v0.21~) */
+  comparable_units?: number;
   weight_cap: number;
   comparables: number;
   /** 표현 경계: very_low 미만 많이 낮음, low 미만 낮은 편, high 이상 높은 편, very_high 이상 많이 높음 */
   label: { low: number; high: number; very_low: number; very_high: number };
-  /** 자기 단지를 빼고 맞힌 오차 |지금 ÷ 예상 − 1|의 중위값, [최근 12개월 거래 수 구간, 중위 오차, 단위 수] */
-  accuracy: { median: number; by_n: [string, number, number][]; units: number };
+  /** 자기 단지를 빼고 맞힌 오차 |지금 ÷ 예상 − 1|의 중위값, [최근 12개월 거래 수 구간, 중위 오차, 단위 수].
+   * by_hh(v0.21~): [세대수 구간 이름, 중위 오차, 단위 수, 'big'(최소 세대수 이상) | 'small'(미만) | 'unknown'(정보 없음)] */
+  accuracy: { median: number; by_n: [string, number, number][]; units: number; by_hh?: [string, number, number, HhClass][] };
   shares: Record<string, number>;
   /** 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 [설명, 배수 − 1] */
   effects: [string, number][];

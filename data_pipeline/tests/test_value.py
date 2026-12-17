@@ -147,3 +147,57 @@ def test_same_group_without_nearby_same_group_uses_gu_group_average():
         assert comps[(aid, "114")] == []
         # 구의 114형 평균(다른 한 단지)으로 맞혀 위치 차이(1,100m × 0.2%/100m ≈ 2%)와 세대수 보정 오차 안
         assert abs(np.expm1(row["vr"])) < 0.06
+
+
+# ---- 비교 단지는 200세대 이상만 (v0.21, 2026-12-17 사용자 요청: "최소 200세대는 넘는 아파트로 해 주세요") ----
+HH = {**SG, "comp_min_hh": 200}
+
+
+def test_comparables_exclude_small_and_unknown_household_complexes():
+    u = _units()
+    # 세대수 150 단지는 이미 섞여 있다. 몇 곳은 세대수 정보를 지운다(단지 정보에 없는 작은 단지)
+    unknown = u["apt_id"].isin(["11110-5-2", "11110-6-4", "11140-3-3"])
+    u.loc[unknown, "hh"] = np.nan
+    out, comps, fit = condition_value(u, YEAR, HH, top=6)
+    hh = u.set_index(["apt_id", "area_group"])["hh"]
+    rows = [r for v in comps.values() for r in v]
+    assert rows and all(hh.loc[(r[0], r[1])] >= 200 for r in rows)
+    assert fit["comparable_units"] == int((u["hh"] >= 200).sum())
+    # 작은 단지·세대수 모르는 단지도 값은 낸다: 큰 단지 시세를 세대수 차이만큼 고친 값 (위치 효과가 매끄러워 오차는 작다)
+    small = u[(u["hh"] < 200) | u["hh"].isna()]
+    assert len(small) > 0
+    key = pd.MultiIndex.from_frame(small[["apt_id", "area_group"]])
+    assert np.isfinite(out.loc[key, "vr"]).all()
+    # 세대수를 모르는 단지는 세대수 효과를 중위값과 "모름" 표시로만 고쳐 덜 맞지만 값은 있다
+    assert (np.abs(np.expm1(out.loc[key, "vr"])) < 0.6).all()
+    # 정확도는 세대수별로도 낸다 [이름, 오차 중위, 단위 수, 키]
+    acc = accuracy(out["vr"], pd.Series(5.0, index=out.index), hh, 200)
+    assert [r[3] for r in acc["by_hh"]] == ["big", "small", "unknown"]
+    assert acc["by_hh"][0][0] == "200세대 이상" and sum(r[2] for r in acc["by_hh"]) == len(out)
+
+
+def test_gu_group_average_uses_only_comparable_complexes():
+    u = _units()
+    # 두 단지의 세대수를 바꾸고 가격도 세대수 효과(0.15 × 로그 세대수)에 맞게 고친다
+    for aid, hh in (("11110-0-0", 2500.0), ("11110-11-5", 120.0)):
+        m = u.apt_id == aid
+        u.loc[m, "ppm"] *= np.exp(0.15 * (math.log(hh) - np.log(u.loc[m, "hh"].to_numpy(float))))
+        u.loc[m, "hh"] = hh
+    # 114형: 첫 번째 구에는 큰 단지 한 곳(서쪽 끝)과 작은 단지 한 곳(동쪽 끝, 1,100m 떨어짐)뿐이고 작은 단지 114형은 ㎡당 30% 싸게
+    # 둔다. 평형 차이 계수(구에 같은 평형이 없을 때만 씀)가 두 단지에 휘둘리지 않게 두 번째 구 모든 단지에도 114형을 넣는다
+    extra = []
+    for aid, f in (("11110-0-0", 1.0), ("11110-11-5", 0.7), *((a, 1.0) for a in u.loc[u.sgg_cd == "11140", "apt_id"].unique())):
+        r = u[(u.apt_id == aid) & (u.area_group == "59")].iloc[0].to_dict()
+        r.update(area_group="114", ppm=r["ppm"] * math.exp(-0.15) * f)
+        extra.append(r)
+    u = pd.concat([u, pd.DataFrame(extra)], ignore_index=True)
+    out, comps, _ = condition_value(u, YEAR, HH, top=4)
+    # 큰 단지(서쪽 끝)의 114형: 주변에 같은 평형이 없고, 구의 114형 평균에서 작은 단지는 빠져 구 평균 + 평형 차이로 맞힌다
+    big = out.loc[("11110-0-0", "114")]
+    assert big["ws"] == 0 and comps[("11110-0-0", "114")] == []
+    assert abs(np.expm1(big["vr"])) < 0.05
+    # 작은 단지를 구의 114형 평균에 넣으면(v0.20 방식) 예상이 낮아져 큰 단지가 비싸 보인다
+    old, _, _ = condition_value(u, YEAR, SG, top=4)
+    assert np.expm1(old.loc[("11110-0-0", "114"), "vr"]) > 0.08
+    # 작은 단지는 구의 114형 평균(큰 단지)으로 맞혀 많이 낮게 나온다(실제로 30% 싸게 넣음)
+    assert np.expm1(out.loc[("11110-11-5", "114"), "vr"]) < -0.2

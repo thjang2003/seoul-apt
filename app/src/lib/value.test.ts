@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ValueMeta } from './types';
-import { condText, peerText, sameGroup, valueBand, valueText } from './value';
+import { condText, hhClass, minHh, peerText, sameGroup, valueBand, valueText } from './value';
 
 const LAB = { low: -0.1, high: 0.1, very_low: -0.2, very_high: 0.2 };
 const vm = (same_group?: boolean): ValueMeta => ({
@@ -39,5 +39,27 @@ describe('조건 대비 가격 설명 문구 (v0.20 같은 평형끼리 비교)'
     expect(valueBand(0.1, LAB)).toBe('high');
     expect(valueText(null, LAB)).toBeNull();
     expect(valueText(-0.14, LAB)).toBe('−14% · 낮은 편');
+  });
+});
+
+describe('비교 단지 세대수 기준 (v0.21, 200세대 이상)', () => {
+  const v21 = (): ValueMeta => ({ ...vm(true), comp_min_hh: 200 });
+  it('비교 대상 문구에 최소 세대수를 넣는다', () => {
+    expect(minHh(v21())).toBe(200);
+    expect(peerText(v21())).toBe('같은 구 주변의 200세대 이상 같은 평형 단지');
+    expect(peerText({ ...vm(false), comp_min_hh: 1000 })).toBe('같은 구 주변의 1,000세대 이상 단지');
+  });
+  it('기준이 없거나 0이면 예전 문구 그대로', () => {
+    expect(minHh(vm(true))).toBe(0);
+    expect(minHh({ ...vm(true), comp_min_hh: 0 })).toBe(0);
+    expect(peerText({ ...vm(true), comp_min_hh: 0 })).toBe('같은 구 주변의 같은 평형 단지');
+    expect(hhClass(50, vm(true))).toBeNull();
+  });
+  it('단지 세대수 구간: 기준 이상 / 미만 / 모름', () => {
+    expect(hhClass(200, v21())).toBe('big');
+    expect(hhClass(199, v21())).toBe('small');
+    expect(hhClass(null, v21())).toBe('unknown');
+    expect(hhClass(undefined, v21())).toBe('unknown');
+    expect(hhClass(0, v21())).toBe('unknown');
   });
 });

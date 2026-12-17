@@ -16,6 +16,12 @@
 - 2의 주변 단지는 같은 면적 그룹 단위만 쓰고, 주변에 같은 그룹이 적으면 같은 구·같은 그룹 평균(이 단지 빼고) 쪽으로 당긴다.
   같은 구에 같은 그룹이 거의 없으면 구 평균에 서울 전체에서 잰 면적 그룹 차이를 더한 값으로 당긴다.
 
+비교 단지는 200세대 이상만 (v0.21, 2026-12-17 사용자 요청: "최소 200세대는 넘는 아파트로 해 주세요. 50세대도 안 되는 아파트
+같지도 않은 비교군은 비교군으로서 의미가 없어 보입니다", 설정 comp_min_hh):
+- 2의 주변 단지와 구 평균·구의 같은 그룹 평균은 세대수가 comp_min_hh 이상인 단지만 쓴다(세대수 정보가 없는 단지도 뺀다).
+- 1의 조건 계수는 모든 단지로 잰다: 작은 단지의 예상 가격은 큰 단지 시세를 세대수 차이만큼 고친 값이라 작은 단지까지 넣어
+  세대수 효과를 재야 한다. 이 단지 자신이 작아도 조건 대비 가격은 계산한다(오차가 커서 화면에 세대수별 오차를 함께 적는다).
+
 주변 단지 j가 예상 가격에 들어가는 몫은 "j의 ㎡당 가격 × exp((이 단지 조건 − j 조건)·β)"이다. 상세 화면에 무게가 큰 비교 단위를
 그대로 보여 준다. 자기 단지를 빼고 맞히므로 vr은 정직한 예측 오차이며, 자료에 없는 차이(동·향·조망·브랜드·관리·재건축 진행 등)가
 모두 여기에 들어간다.
@@ -151,6 +157,16 @@ def _xy(u: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     return (lon - 127.0) * M_PER_DEG_LON_EQ * math.cos(math.radians(LAT0)), (lat - LAT0) * M_PER_DEG_LAT
 
 
+def comparable_mask(u: pd.DataFrame, cfg: dict) -> np.ndarray:
+    """예상 가격의 비교 단지로 쓸 수 있는 단위: 세대수가 comp_min_hh 이상 (v0.21~, 세대수 정보가 없으면 뺀다).
+    설정이 없거나 0이면 모두 쓴다."""
+    m = cfg.get("comp_min_hh")
+    if not m:
+        return np.ones(len(u), dtype=bool)
+    hh = pd.to_numeric(u["hh"], errors="coerce").to_numpy(float)
+    return np.isfinite(hh) & (hh >= float(m))
+
+
 def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: int = 0, chunk: int = 600):
     """조건 대비 가격.
 
@@ -173,6 +189,7 @@ def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: in
     same_group = bool(cfg.get("same_group", False))
     dong = (u["sgg_cd"].astype(str) + "|" + u["dong"].fillna("?").astype(str)).to_numpy()
     ym = float(np.average(y, weights=w))
+    elig = comparable_mask(u, cfg)
     if same_group:
         # 조건 계수: 같은 동·같은 면적 그룹 안에서 비교 (면적 그룹 열은 고정효과에 흡수되므로 뺀다)
         isg = np.array([s.startswith("g") for s in names])
@@ -195,20 +212,22 @@ def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: in
 
     gu = u["sgg_cd"].astype(str).to_numpy()
     cid, _ = pd.factorize(u["apt_id"])
-    # 구 평균은 이 단지(모든 평형)를 빼고 낸다
-    s_gu = pd.Series(adj * w).groupby(gu).transform("sum").to_numpy()
-    w_gu = pd.Series(w).groupby(gu).transform("sum").to_numpy()
-    s_c = pd.Series(adj * w).groupby(cid).transform("sum").to_numpy()
-    w_c = pd.Series(w).groupby(cid).transform("sum").to_numpy()
+    # 구 평균은 비교할 수 있는 단지(세대수 기준)만으로, 이 단지(모든 평형)를 빼고 낸다
+    we = w * elig
+    s_gu = pd.Series(adj * we).groupby(gu).transform("sum").to_numpy()
+    w_gu = pd.Series(we).groupby(gu).transform("sum").to_numpy()
+    s_c = pd.Series(adj * we).groupby(cid).transform("sum").to_numpy()
+    w_c = pd.Series(we).groupby(cid).transform("sum").to_numpy()
     rest = w_gu - w_c
-    gm = np.where(rest > 0, (s_gu - s_c) / np.where(rest > 0, rest, 1), float(np.average(adj, weights=w)))
+    glob = float(np.average(adj, weights=we)) if we.sum() > 0 else float(np.average(adj, weights=w))
+    gm = np.where(rest > 1e-9, (s_gu - s_c) / np.where(rest > 1e-9, rest, 1), glob)
     if same_group:
         # 같은 구·같은 면적 그룹 평균(이 단위 빼고, 한 단지에 같은 그룹 단위는 하나뿐)을 구 평균 쪽으로 group_prior건어치 당긴다
         key = np.char.add(np.char.add(gu.astype(str), "|"), grp.astype(str))
-        s_g = pd.Series(adj * w).groupby(key).transform("sum").to_numpy()
-        w_g = pd.Series(w).groupby(key).transform("sum").to_numpy()
+        s_g = pd.Series(adj * we).groupby(key).transform("sum").to_numpy()
+        w_g = pd.Series(we).groupby(key).transform("sum").to_numpy()
         gp = float(cfg.get("group_prior", 3))
-        gm = (s_g - adj * w + gp * gm) / (w_g - w + gp)
+        gm = (s_g - adj * we + gp * gm) / (w_g - we + gp)
 
     lam = float(cfg["gu_prior"])
     h = float(cfg["bandwidth_m"])
@@ -229,6 +248,7 @@ def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: in
         k *= cid[ii, None] != cid[None, idx]
         if same_group:
             k *= grp[ii, None] == grp[None, idx]
+        k *= elig[None, idx]
         kw = k * w[None, idx]
         sw = kw.sum(axis=1)
         f[ii] = (kw @ adj[idx] + lam * gm[ii]) / (sw + lam)
@@ -252,12 +272,13 @@ def condition_value(u: pd.DataFrame, year: int, cfg: dict | None = None, top: in
         "vr": y - exp_log, "exp_ppm": np.exp(exp_log), "ws": ws, "prior": lam / (ws + lam),
     }).set_index(UNIT)
     fit = {"beta": dict(zip(names, map(float, beta))), "groups": groups, "units": int(n), "dongs": int(n_fe),
-           "same_group": same_group}
+           "same_group": same_group, "comparable_units": int(elig.sum())}
     return out, comps, fit
 
 
-def accuracy(vr: pd.Series, n: pd.Series) -> dict:
-    """자기 단지를 빼고 맞힌 오차: |지금 기준 ÷ 예상 − 1|의 중위값(전체, 최근 12개월 거래 수별)."""
+def accuracy(vr: pd.Series, n: pd.Series, hh: pd.Series | None = None, min_hh: float | None = None) -> dict:
+    """자기 단지를 빼고 맞힌 오차: |지금 기준 ÷ 예상 − 1|의 중위값(전체, 최근 12개월 거래 수별, 세대수별).
+    hh(색인 UNIT, 세대수)와 min_hh를 주면 by_hh에 [이름, 오차 중위, 단위 수, 키]를 [min_hh 이상, 미만, 정보 없음] 순으로 넣는다."""
     e = (np.exp(vr.astype(float)) - 1).abs()
     nn = n.reindex(vr.index).astype(float)
     bins = [(1, 1, "1건"), (2, 2, "2건"), (3, 4, "3~4건"), (5, 9, "5~9건"), (10, 10**9, "10건 이상")]
@@ -266,7 +287,17 @@ def accuracy(vr: pd.Series, n: pd.Series) -> dict:
         m = (nn >= lo) & (nn <= hi)
         if m.any():
             by.append([lab, round(float(e[m].median()), 4), int(m.sum())])
-    return {"median": round(float(e.median()), 4), "by_n": by, "units": int(len(e))}
+    out = {"median": round(float(e.median()), 4), "by_n": by, "units": int(len(e))}
+    if hh is not None and min_hh:
+        h = pd.to_numeric(hh.reindex(vr.index), errors="coerce")
+        mh = int(min_hh)
+        rows = []
+        for key, lab, m in (("big", f"{mh:,}세대 이상", h >= mh), ("small", f"{mh:,}세대 미만", h < mh),
+                            ("unknown", "세대수 정보 없음", h.isna())):
+            if m.any():
+                rows.append([lab, round(float(e[m].median()), 4), int(m.sum()), key])
+        out["by_hh"] = rows
+    return out
 
 
 def label_shares(vr: pd.Series, lab: dict) -> dict:

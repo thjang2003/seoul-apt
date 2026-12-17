@@ -1,8 +1,9 @@
 // 조건 대비 가격 (v0.15~): 지금 기준 가격 ÷ 예상 가격 − 1.
 // 예상 가격 = 같은 구 주변 단지 중 같은 평형(v0.20~, 가까울수록 무겁게)의 ㎡당 지금 기준 가격을 이 단지 조건(연식·세대수·역·언덕·
 // 초등학교·학원·업무지구)으로 고친 값의 평균 × 기준 면적. 방법은 docs/value.md, 기준값은 meta.value (= config/value.yaml).
+// v0.21~: 비교 단지는 세대수가 meta.value.comp_min_hh(200) 이상인 단지만 쓴다(2026-12-17 사용자 요청).
 import { MINUS } from './format';
-import type { ValueMeta } from './types';
+import type { HhClass, ValueMeta } from './types';
 
 export type ValueBand = 'vlow' | 'low' | 'mid' | 'high' | 'vhigh';
 
@@ -35,9 +36,24 @@ export function sameGroup(vm: ValueMeta): boolean {
   return vm.same_group === true;
 }
 
-/** 비교 대상: "같은 구 주변의 같은 평형 단지" / "같은 구 주변 단지" */
+/** 비교 단지 최소 세대수 (v0.21~). 0이면 제한 없음 */
+export function minHh(vm: ValueMeta): number {
+  return vm.comp_min_hh != null && vm.comp_min_hh > 0 ? vm.comp_min_hh : 0;
+}
+
+/** 비교 대상: "같은 구 주변의 200세대 이상 같은 평형 단지" / "같은 구 주변의 같은 평형 단지" / "같은 구 주변 단지" */
 export function peerText(vm: ValueMeta): string {
-  return sameGroup(vm) ? '같은 구 주변의 같은 평형 단지' : '같은 구 주변 단지';
+  const m = minHh(vm);
+  const hh = m ? `${m.toLocaleString('ko-KR')}세대 이상 ` : '';
+  return sameGroup(vm) ? `같은 구 주변의 ${hh}같은 평형 단지` : m ? `같은 구 주변의 ${hh}단지` : '같은 구 주변 단지';
+}
+
+/** 단지 세대수가 비교 단지 기준 이상인지 (세대수를 모르면 unknown). 제한이 없으면 null */
+export function hhClass(hh: number | null | undefined, vm: ValueMeta): HhClass | null {
+  const m = minHh(vm);
+  if (!m) return null;
+  if (hh == null || !Number.isFinite(hh) || hh <= 0) return 'unknown';
+  return hh >= m ? 'big' : 'small';
 }
 
 /** 보정하는 조건 이름 (짧게). 같은 평형끼리 비교하면 평형은 보정하지 않는다 */
