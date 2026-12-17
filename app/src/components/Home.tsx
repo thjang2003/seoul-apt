@@ -4,18 +4,22 @@
 // 내 조건으로 찾기는 대출 금액을 직접 넣거나, 연소득으로 LTV·집값 구간 한도·DSR 중 가장 작은 값을 계산한다.
 import { useEffect, useMemo, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
-import { eok, groupPyeong, groupRange, pct, rangeText, won } from '../lib/format';
+import { eok, groupPyeong, groupRange, pct, rangeText, spanText, won } from '../lib/format';
+import { donorOf, type GiftTax } from '../lib/gift';
 import { meters, radiusOf } from '../lib/lines';
 import { termYears } from '../lib/loan';
-import { rateCases, type Afford, type Match, type Mode } from '../lib/recommend';
+import { hhSet, isSolo, rateCases, SOLO_ONE, type Afford, type Match, type Mode } from '../lib/recommend';
+import { agesFromYears, inRange, yearsFromAges } from '../lib/stepRange';
 import type { Inputs, LoanMode, Where } from '../lib/storage';
 import type { PriceRange } from '../lib/rangeDrag';
-import type { Meta, RateType, Unit } from '../lib/types';
+import type { DonorKey, Meta, RateType, Unit } from '../lib/types';
 import { BudgetScale } from './BudgetScale';
 import { CostList } from './CostList';
+import { GiftList } from './GiftList';
 import { LoanList } from './LoanList';
 import { RateCasesDirect, RateCasesIncome } from './RateCases';
 import { Seg } from './Seg';
+import { StepRange } from './StepRange';
 
 interface Props {
   meta: Meta;
@@ -23,7 +27,13 @@ interface Props {
   update: (p: Partial<Inputs>) => void;
   sample: boolean;
   afford: Afford;
+  /** 증여세 계산 (내 조건으로 찾기에서 증여받을 돈을 넣었을 때, v0.19~) */
+  gift: GiftTax | null;
+  /** 보유 현금 + 증여세를 뺀 증여 */
+  cashAll: number;
   units: Unit[];
+  /** 고른 지역의 모든 단위 (단지 조건을 걸기 전, 세대수·연식 분포와 나홀로 수를 세는 데 쓴다) */
+  all: Unit[];
   matches: Match[];
   pending: string[];
   failed: string[];
@@ -181,26 +191,68 @@ function IntField({
   );
 }
 
-function YearField({ id, label, value, onChange }: { id: string; label: string; value: number | null; onChange: (v: number | null) => void }) {
+/** 증여받을 돈 입력 (내 조건으로 찾기, v0.19~): 금액을 넣으면 주는 분·혼인출산 공제·10년 안 증여를 묻는다 */
+function GiftInputs({ meta, inp, update }: { meta: Meta; inp: Inputs; update: (p: Partial<Inputs>) => void }) {
+  const cfg = meta.gift;
+  if (!cfg) return null;
+  const d = donorOf(cfg, inp.donor);
   return (
-    <input
-      id={id}
-      aria-label={label}
-      inputMode="numeric"
-      autoComplete="off"
-      placeholder={label}
-      value={value ?? ''}
-      onChange={(e) => {
-        const d = e.target.value.replace(/[^0-9]/g, '').slice(0, 4);
-        onChange(d ? Number(d) : null);
-      }}
-    />
+    <div className="gift-in">
+      <div className="money">
+        <MoneyField
+          id="gift"
+          label="증여받을 돈 (선택)"
+          value={inp.gift}
+          onChange={(v) => update({ gift: v ?? 0 })}
+          empty="부모님 등에게 받을 돈. 보유 현금에는 넣지 마세요"
+        />
+      </div>
+      {inp.gift > 0 && (
+        <>
+          <fieldset>
+            <legend>주는 분</legend>
+            <div className="keys donors" role="group" aria-label="주는 분">
+              {cfg.donors.items.map((x) => (
+                <button key={x.key} type="button" className="key" aria-pressed={x.key === d.key} onClick={() => update({ donor: x.key as DonorKey })}>
+                  {x.label}
+                  <small>{x.deduction ? `공제 ${eok(x.deduction)}` : '공제 없음'}</small>
+                </button>
+              ))}
+            </div>
+            {d.skip && <p className="hint">{cfg.skip_generation.note}</p>}
+          </fieldset>
+          {d.lineal && (
+            <label className="chk">
+              <input type="checkbox" checked={inp.gmar} onChange={(e) => update({ gmar: e.target.checked })} />
+              혼인·출산 공제 {eok(cfg.marriage.amount)} (혼인신고 전후 2년 또는 자녀 출생 2년 안에 받음)
+            </label>
+          )}
+          <div className="money">
+            <MoneyField
+              id="gprior"
+              label="10년 안에 같은 분에게 받은 증여"
+              value={inp.gprior}
+              onChange={(v) => update({ gprior: v ?? 0 })}
+              empty={inp.donor === 'parent' ? '부모님 두 분에게 받은 것을 합쳐서. 없으면 비워 두세요' : '없으면 비워 두세요'}
+            />
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
 export { rangeText } from '../lib/format';
 
-export function Home({ meta, inp, update, sample, afford, units, matches, pending, failed, nLines }: Props) {
+/** 연식 눈금(년): 마지막은 "위 제한 없음" 자리 */
+const AGE_STOPS = [0, 3, 5, 7, 10, 15, 20, 25, 30, 35, 40, 999];
+const AGE_TICKS = [0, 2, 4, 6, 8, 10];
+/** 세대수 눈금: 마지막은 "위 제한 없음" 자리 */
+const HH_STOPS = [0, 100, 150, 200, 300, 500, 700, 1000, 1500, 2000, 3000, 999999];
+const HH_TICKS = [0, 4, 7, 10];
+const nfmt = new Intl.NumberFormat('ko-KR');
+
+export function Home({ meta, inp, update, sample, afford, gift, cashAll, units, all, matches, pending, failed, nLines }: Props) {
   const costs = meta.costs;
   const lim = costs.acquisition_tax.rural_special_area_over;
   const price = inp.mode === 'price';
@@ -214,9 +266,9 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   const rcases = useMemo(
     () =>
       loanOn && lc
-        ? rateCases(inp.cash, { income: inp.income, debt: inp.debt, rate: rateNow, rtype: inp.rtype, years: inp.years, first: inp.first }, lc, costs)
+        ? rateCases(cashAll, { income: inp.income, debt: inp.debt, rate: rateNow, rtype: inp.rtype, years: inp.years, first: inp.first }, lc, costs)
         : [],
-    [loanOn, lc, costs, inp.cash, inp.income, inp.debt, rateNow, inp.rtype, inp.years, inp.first],
+    [loanOn, lc, costs, cashAll, inp.income, inp.debt, rateNow, inp.rtype, inp.years, inp.first],
   );
   // 눈금자를 끄는 동안의 가격대(손을 떼면 inp에 저장된다). 판독부 숫자만 바로 따라간다
   const [draft, setDraft] = useState<PriceRange | null>(null);
@@ -261,7 +313,28 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   };
   const toggleGroup = (k: string) =>
     update({ groups: inp.groups.includes(k) ? inp.groups.filter((x) => x !== k) : [...inp.groups, k] });
-  const nFilters = (inp.yearFrom != null || inp.yearTo != null ? 1 : 0) + (inp.hideLow ? 1 : 0);
+  const nFilters = (inp.yearFrom != null || inp.yearTo != null ? 1 : 0) + (hhSet(inp) ? 1 : 0) + (inp.hideSolo ? 1 : 0) + (inp.hideLow ? 1 : 0);
+  // 단지 조건(v0.19): 고른 지역 단지(면적 그룹을 합쳐 단지 하나씩)의 연식·세대수 분포와 나홀로 수
+  const Y = Number(meta.as_of.slice(0, 4));
+  const cxs = useMemo(() => {
+    const seen = new Map<string, Unit>();
+    for (const u of all) if (!seen.has(u.id)) seen.set(u.id, u);
+    return [...seen.values()];
+  }, [all]);
+  const ages = useMemo(() => cxs.filter((u) => u.b != null).map((u) => Math.max(0, Y - (u.b as number))), [cxs, Y]);
+  const hhs = useMemo(() => cxs.filter((u) => u.hh != null && u.hh > 0).map((u) => u.hh as number), [cxs]);
+  const [ageLo, ageHi] = agesFromYears(Y, inp.yearFrom, inp.yearTo).map((v) => (v == null ? null : Math.max(0, v))) as [number | null, number | null];
+  const soloN = useMemo(
+    () => ({
+      solo: cxs.filter((u) => isSolo(u.so)).length,
+      one: cxs.filter((u) => u.so != null && (u.so & SOLO_ONE) !== 0).length,
+      unknown: cxs.filter((u) => u.so == null).length,
+    }),
+    [cxs],
+  );
+  const hasSolo = cxs.some((u) => u.so !== undefined);
+  const hhUnknownN = cxs.length - hhs.length;
+  const sl = meta.solo;
 
   let why = '';
   if (byLine && !nLines) why = '지하철 노선을 1개 이상 고르세요.';
@@ -384,6 +457,7 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
                     </>
                   )
                 )}
+                {meta.gift && <GiftInputs meta={meta} inp={inp} update={update} />}
               </>
             )}
           </div>
@@ -408,8 +482,10 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
                 <p className="big">{won(afford.small)}</p>
                 <p className="sub2">
                   {loanOn
-                    ? `85㎡ 초과는 ${won(afford.large)} · 현금 ${won(inp.cash)} + 대출 한도 ${won(afford.loan?.loan ?? 0)}`
-                    : `85㎡ 초과는 ${won(afford.large)} · 예산(현금+대출) ${won(afford.budget)}`}
+                    ? `85㎡ 초과는 ${won(afford.large)} · 현금 ${won(inp.cash)}${gift ? ` + 증여(세후) ${won(gift.net)}` : ''} + 대출 한도 ${won(afford.loan?.loan ?? 0)}`
+                    : gift
+                      ? `85㎡ 초과는 ${won(afford.large)} · 예산(현금+증여 세후+대출) ${won(afford.budget)}`
+                      : `85㎡ 초과는 ${won(afford.large)} · 예산(현금+대출) ${won(afford.budget)}`}
                 </p>
               </>
             )}
@@ -436,6 +512,12 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
             }
             onDraft={setDraft}
           />
+          {!price && gift && meta.gift && (
+            <>
+              <p className="lab sec">증여세 (추정)</p>
+              <GiftList t={gift} cfg={meta.gift} donor={donorOf(meta.gift, inp.donor).label} />
+            </>
+          )}
           {b && <CostList b={b} />}
           {loanOn && lc && afford.loan && <LoanList l={afford.loan} need={afford.need ?? 0} cfg={lc} rate={rateNow} income={inp.income} debt={inp.debt} />}
           {loanOn && lc && afford.small != null && rtypeNow && (
@@ -462,6 +544,41 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
           <p className="note assume">
             {costs.assumption} 가정 · 85㎡ 초과는 농어촌특별세 0.2%가 더 붙습니다 · 세율·요율 확인일 {costs.checked_at}
           </p>
+          {!price && gift && meta.gift && (
+            <details className="opts basis">
+              <summary>증여세 계산 기준</summary>
+              <p className="note">
+                실제 신고 전에 세무사나 국세청(홈택스·국세상담센터 126)에서 확인하세요. {meta.gift.assumption} 가정 · 기준 확인일 {meta.gift.checked_at}
+              </p>
+              <ul>
+                <li>
+                  {meta.gift.donors.title}: {meta.gift.donors.items.map((d) => `${d.label} ${d.deduction ? won(d.deduction) : '없음'}`).join(', ')} ·{' '}
+                  {meta.gift.donors.source}
+                </li>
+                <li>
+                  {meta.gift.marriage.title} {won(meta.gift.marriage.amount)}: {meta.gift.marriage.note} · {meta.gift.marriage.source}
+                </li>
+                <li>
+                  {meta.gift.rates.title}:{' '}
+                  {meta.gift.rates.brackets.map((r) => `${r.up_to != null ? `${eok(r.up_to)} 이하` : '그 초과'} ${pct(r.rate, 0, false)}`).join(', ')} ·{' '}
+                  {meta.gift.rates.source}
+                </li>
+                <li>
+                  {meta.gift.skip_generation.title}: {meta.gift.skip_generation.note} · {meta.gift.skip_generation.source}
+                </li>
+                <li>
+                  {meta.gift.filing_credit.title}: {meta.gift.filing_credit.note} · {meta.gift.filing_credit.source}
+                </li>
+                <li>
+                  {meta.gift.aggregate.title}: {meta.gift.aggregate.note} · {meta.gift.aggregate.source}
+                </li>
+                <li>과세최저한: 과세표준이 {won(meta.gift.min_base)} 미만이면 증여세가 없습니다.</li>
+                {meta.gift.notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            </details>
+          )}
           {loanOn && lc && (
             <>
               <p className="note">
@@ -602,16 +719,91 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
           </fieldset>
 
           <details className="opts" open={nFilters > 0}>
-            <summary>선택 필터{nFilters ? ` (${nFilters})` : ''}</summary>
+            <summary>단지 조건: 연식·세대수·나홀로 아파트{nFilters ? ` (${nFilters}개 적용)` : ''}</summary>
             <div className="filters">
               <fieldset>
-                <legend>준공연도</legend>
-                <div className="years">
-                  <YearField id="yf" label="부터 (예: 2000)" value={inp.yearFrom} onChange={(v) => update({ yearFrom: v })} />
-                  <span>~</span>
-                  <YearField id="yt" label="까지 (예: 2026)" value={inp.yearTo} onChange={(v) => update({ yearTo: v })} />
+                <legend>
+                  연식{' '}
+                  <span className="cnt">
+                    {spanText(ageLo, ageHi, '년')}
+                    {(inp.yearFrom != null || inp.yearTo != null) &&
+                      ` · 준공 ${spanText(inp.yearFrom, inp.yearTo, '년', String).replace(' 이하', '까지').replace(' 이상', '부터')}`}
+                  </span>
+                </legend>
+                {/* 손잡이를 끄는 동안 fieldset 바로 아래 자식이 늘거나 줄면 Chrome이 끌기를 놓친다(한 칸만 움직임). 내용을 div로 감싼다 */}
+                <div className="fsb">
+                  <StepRange
+                    id="age"
+                    name="연식"
+                    stops={AGE_STOPS}
+                    lo={ageLo}
+                    hi={ageHi}
+                    onChange={(lo, hi) => update(yearsFromAges(Y, lo, hi))}
+                    fmt={(v) => `${v}년`}
+                    values={ages}
+                    ticks={AGE_TICKS}
+                  />
+                  <p className="hint">
+                    연식 = {Y}년 − 준공연도. 고른 지역 단지 {nfmt.format(cxs.length)}곳의 분포이고, 진한 막대가 고른 범위입니다.
+                    {inp.yearFrom != null || inp.yearTo != null ? ` 범위 안 ${nfmt.format(ages.filter((a) => inRange(a, ageLo, ageHi)).length)}곳.` : ''}
+                  </p>
                 </div>
               </fieldset>
+              <fieldset>
+                <legend>
+                  세대수 <span className="cnt">{spanText(inp.hhMin, inp.hhMax, '세대')}</span>
+                </legend>
+                <div className="fsb">
+                  <StepRange
+                    id="hh"
+                    name="세대수"
+                    stops={HH_STOPS}
+                    lo={inp.hhMin}
+                    hi={inp.hhMax}
+                    onChange={(lo, hi) => update({ hhMin: lo, hhMax: hi })}
+                    fmt={(v) => nfmt.format(v)}
+                    values={hhs}
+                    ticks={HH_TICKS}
+                  />
+                  <p className="hint">
+                    공동주택 단지 정보에 세대수가 있는 단지 {nfmt.format(hhs.length)}곳의 분포입니다
+                    {hhSet(inp) ? ` (범위 안 ${nfmt.format(hhs.filter((h) => inRange(h, inp.hhMin, inp.hhMax)).length)}곳)` : ''}. 세대수 정보가 없는 단지{' '}
+                    {nfmt.format(hhUnknownN)}곳은 대개 의무관리 대상이 아닌 작은 단지입니다.
+                  </p>
+                  {hhSet(inp) && (
+                    <label className="chk">
+                      <input type="checkbox" checked={inp.hhUnknown} onChange={(e) => update({ hhUnknown: e.target.checked })} />
+                      세대수 정보가 없는 단지도 보기 ({nfmt.format(hhUnknownN)}곳)
+                    </label>
+                  )}
+                </div>
+              </fieldset>
+              {hasSolo && sl && (
+                <fieldset>
+                  <legend>
+                    나홀로 아파트{' '}
+                    <span className="cnt">
+                      고른 지역 {nfmt.format(soloN.solo)}곳 · 1개 동 {nfmt.format(soloN.one)}곳
+                    </span>
+                  </legend>
+                  <label className="chk">
+                    <input type="checkbox" checked={inp.hideSolo} onChange={(e) => update({ hideSolo: e.target.checked })} />
+                    나홀로 아파트 빼기
+                  </label>
+                  {inp.hideSolo && (
+                    <label className="chk sub">
+                      <input type="checkbox" checked={inp.soloAll} onChange={(e) => update({ soloAll: e.target.checked })} />
+                      주변과 상관없이 1개 동 단지는 모두 빼기
+                    </label>
+                  )}
+                  <p className="hint">
+                    나홀로 아파트: 동이 1개인 단지 중 직선 {nfmt.format(sl.radius_m)}m 안에 동이 {sl.multi_dong}개 이상인 다른 아파트 단지가{' '}
+                    {sl.zone ? '없거나 상업지역에 있는 단지' : '없는 단지'}. 동 수는 공동주택 단지 정보에 있으면 그 값을, 없으면 실거래 신고의 동
+                    이름으로 어림합니다(거래가 적은 작은 단지는 틀릴 수 있음).
+                    {soloN.unknown > 0 ? ` 판정하지 못한 ${nfmt.format(soloN.unknown)}곳은 빼지 않습니다.` : ''}
+                  </p>
+                </fieldset>
+              )}
               <label className="chk">
                 <input type="checkbox" checked={inp.hideLow} onChange={(e) => update({ hideLow: e.target.checked })} />
                 표본 적음(최근 12개월 거래 {String(meta.rules.low_sample_n)}건 미만) 숨기기

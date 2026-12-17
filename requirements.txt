@@ -7,3 +7,4 @@ pytest>=8.0
 numpy>=1.26
 openpyxl>=3.1      # 철도데이터포털 역사정보(XLSX) 읽기
 rasterio>=1.4      # Copernicus DEM(GeoTIFF) 읽기
+scipy>=1.11        # 나홀로 아파트 판정의 주변 단지 찾기(cKDTree, v0.19~)

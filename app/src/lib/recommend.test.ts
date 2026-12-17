@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import meta from '../../public/data/meta.json';
-import { affordability, filterUnits, matchRange, matchUnits, priceOf, sortMatches, withScores, type Filters } from './recommend';
+import {
+  affordability,
+  filterUnits,
+  hhOk,
+  isSolo,
+  matchRange,
+  matchUnits,
+  priceOf,
+  soloOk,
+  sortMatches,
+  withScores,
+  type Filters,
+} from './recommend';
 import type { Costs, Unit } from './types';
 
 const costs = meta.costs as unknown as Costs;
@@ -36,7 +48,17 @@ const unit = (p: Partial<Unit>): Unit => ({
   ...p,
 });
 
-const none: Filters = { groups: [], yearFrom: null, yearTo: null, hideLow: false };
+const none: Filters = {
+  groups: [],
+  yearFrom: null,
+  yearTo: null,
+  hhMin: null,
+  hhMax: null,
+  hhUnknown: false,
+  hideSolo: false,
+  soloAll: false,
+  hideLow: false,
+};
 
 describe('필터', () => {
   const us = [
@@ -56,6 +78,53 @@ describe('필터', () => {
   });
   it('표본 적음 숨기기', () => {
     expect(filterUnits(us, { ...none, hideLow: true }).map((u) => u.id)).toEqual(['a', 'c']);
+  });
+});
+
+describe('세대수 범위 (v0.19)', () => {
+  const us = [
+    unit({ id: 'a', hh: 120 }),
+    unit({ id: 'b', hh: 600 }),
+    unit({ id: 'c', hh: 1500 }),
+    unit({ id: 'd', hh: null }),
+    unit({ id: 'e', hh: 0 }),
+  ];
+  it('범위를 정하지 않으면 세대수를 몰라도 모두', () => {
+    expect(filterUnits(us, none)).toHaveLength(5);
+  });
+  it('양 끝 포함, 비운 쪽은 제한 없음', () => {
+    expect(filterUnits(us, { ...none, hhMin: 600 }).map((u) => u.id)).toEqual(['b', 'c']);
+    expect(filterUnits(us, { ...none, hhMax: 600 }).map((u) => u.id)).toEqual(['a', 'b']);
+    expect(filterUnits(us, { ...none, hhMin: 200, hhMax: 1000 }).map((u) => u.id)).toEqual(['b']);
+  });
+  it('세대수를 모르는 단지(없음·0)는 포함을 골랐을 때만', () => {
+    expect(filterUnits(us, { ...none, hhMin: 200, hhUnknown: true }).map((u) => u.id)).toEqual(['b', 'c', 'd', 'e']);
+    expect(hhOk(undefined, { hhMin: null, hhMax: 300, hhUnknown: false })).toBe(false);
+    expect(hhOk(undefined, { hhMin: null, hhMax: null, hhUnknown: false })).toBe(true);
+  });
+});
+
+describe('나홀로 아파트 빼기 (v0.19)', () => {
+  // so 비트: 1 = 1개 동, 2 = 주변에 2개 동 이상 아파트 단지 없음, 4 = 상업지역
+  const us = [
+    unit({ id: 'big', so: 0 }),
+    unit({ id: 'one', so: 1 }),
+    unit({ id: 'alone', so: 1 | 2 }),
+    unit({ id: 'comm', so: 1 | 4 }),
+    unit({ id: 'nearOnly', so: 2 }),
+    unit({ id: 'unknown', so: null }),
+  ];
+  it('나홀로 = 1개 동이면서 주변에 단지가 없거나 상업지역', () => {
+    expect(us.filter((u) => isSolo(u.so)).map((u) => u.id)).toEqual(['alone', 'comm']);
+  });
+  it('끄면 모두, 켜면 나홀로만 뺀다 (판정 못 한 단지는 남김)', () => {
+    expect(filterUnits(us, none)).toHaveLength(6);
+    expect(filterUnits(us, { ...none, hideSolo: true }).map((u) => u.id)).toEqual(['big', 'one', 'nearOnly', 'unknown']);
+  });
+  it('1개 동 단지 모두 빼기', () => {
+    expect(filterUnits(us, { ...none, hideSolo: true, soloAll: true }).map((u) => u.id)).toEqual(['big', 'nearOnly', 'unknown']);
+    // 빼기를 켜지 않았으면 soloAll만으로는 빼지 않는다
+    expect(soloOk(1, { hideSolo: false, soloAll: true })).toBe(true);
   });
 });
 

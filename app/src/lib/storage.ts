@@ -1,7 +1,7 @@
 // 입력값을 브라우저에 기억한다. 저장소를 못 쓰는 환경(일부 미리보기 창)에서는 조용히 넘어간다.
 import type { Filters, Mode, SortKey } from './recommend';
 import type { SavedSettings, ScoreMode } from './score';
-import type { RateType } from './types';
+import type { DonorKey, RateType } from './types';
 
 /** 대출 금액: 직접 입력(direct) / 연소득으로 계산(income) */
 export type LoanMode = 'direct' | 'income';
@@ -42,6 +42,14 @@ export interface Inputs extends Filters {
   years: number;
   /** 생애최초 주택 구입 */
   first: boolean;
+  /** 증여받을 돈(만원, 보유 현금과 별도, v0.19~) */
+  gift: number;
+  /** 증여하는 분 */
+  donor: DonorKey;
+  /** 혼인·출산 증여재산공제를 받을 수 있음 (부모·조부모 증여만) */
+  gmar: boolean;
+  /** 10년 안에 같은 분에게 이미 받은 증여(만원) */
+  gprior: number;
   /** 가격대(만원). 비우면 제한 없음 */
   pmin: number | null;
   pmax: number | null;
@@ -71,11 +79,20 @@ export const SAMPLE: Inputs = {
   rtype: 'variable',
   years: 30,
   first: false,
+  gift: 0,
+  donor: 'parent',
+  gmar: false,
+  gprior: 0,
   pmin: 60000,
   pmax: 90000,
   groups: [],
   yearFrom: null,
   yearTo: null,
+  hhMin: null,
+  hhMax: null,
+  hhUnknown: false,
+  hideSolo: false,
+  soloAll: false,
   sort: 'score',
   hideLow: false,
   crit: {},
@@ -87,6 +104,7 @@ const KEY = 'seoul-apt-budget:v2';
 const OLD_KEYS = ['seoul-apt-budget:v1'];
 const SORTS: SortKey[] = ['score', 'fit', 'vr', 'c5', 'c10', 'n', 'jr', 'hh'];
 const RTYPES: RateType[] = ['variable', 'mixed', 'periodic'];
+const DONORS: DonorKey[] = ['parent', 'grand', 'spouse', 'relative', 'none'];
 
 /** 금리(연 %)는 0~30, 소수 둘째 자리까지 */
 const rateOf = (v: unknown): number | null =>
@@ -138,11 +156,20 @@ export function sanitize(raw: unknown): Inputs | null {
     // 비운 칸(0)이나 없는 값은 최장 만기(30년)로 본다 (계산도 0이면 최장 만기를 쓴다)
     years: int(r.years, 50) || 30,
     first: r.first === true,
+    gift: int(r.gift, 99_999_999) ?? 0,
+    donor: DONORS.includes(r.donor as DonorKey) ? (r.donor as DonorKey) : 'parent',
+    gmar: r.gmar === true,
+    gprior: int(r.gprior, 99_999_999) ?? 0,
     pmin: int(r.pmin, 99_999_999),
     pmax: int(r.pmax, 99_999_999),
     groups: strs(r.groups, /^[0-9A-Za-z]{1,8}$/),
     yearFrom: int(r.yearFrom, 9999),
     yearTo: int(r.yearTo, 9999),
+    hhMin: int(r.hhMin, 99_999),
+    hhMax: int(r.hhMax, 99_999),
+    hhUnknown: r.hhUnknown === true,
+    hideSolo: r.hideSolo === true,
+    soloAll: r.soloAll === true,
     sort: SORTS.includes(r.sort as SortKey) ? (r.sort as SortKey) : 'score',
     hideLow: r.hideLow === true,
     crit: crit(r.crit),

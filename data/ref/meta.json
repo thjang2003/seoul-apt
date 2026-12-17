@@ -225,5 +225,26 @@
     "months": 262
    }
   }
+ },
+ "solo": {
+  "built_at": "2026-12-17T19:21:35+09:00",
+  "as_of": "2026-12-16",
+  "radius_m": 300,
+  "multi_dong": 2,
+  "trade_since": "2023-01-01",
+  "zone": null,
+  "counts": {
+   "complexes": 5711,
+   "one": 2928,
+   "solo": 603,
+   "alone": 603,
+   "commercial": 0,
+   "by_source": {
+    "kapt": 2895,
+    "blank": 1707,
+    "trade": 869,
+    "group": 240
+   }
+  }
  }
 }

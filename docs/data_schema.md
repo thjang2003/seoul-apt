@@ -17,6 +17,7 @@
 | `rent_available` | 전월세 자료 수집 여부 (전세가율 표시 여부) |
 | `costs` | 부대비용 기준값 (`config/costs.yaml` 그대로) |
 | `loan` | 대출 한도 추정 기준값 (`config/loan.yaml` 그대로, v0.6~): `ltv`(`general`·`first_home`), `cap.brackets`(시가 `up_to` 이하 → 한도 `cap`, `up_to`가 null이면 그 이상 전체), `dsr`(`limit`, `max_years`, `repayment`, `stress.rate`(%p)·`stress.types`(`key`·`label`·`ratio`)), `rate`(`default` 연 %, `basis`), `assumption`, `checked_at`, `notes`. 항목마다 `title`·`source`. 계산은 `docs/metrics.md` 5-1 |
+| `gift` | 증여세 어림 기준값 (`config/gift.yaml` 그대로, v0.19~): `donors.items` 주는 분 `[{key, label, deduction 공제 한도, lineal 직계존속, skip 세대생략}]`, `marriage.amount` 혼인·출산 공제, `rates.brackets` 세율 구간(`up_to` 이하 → `rate`, 누진공제 `deduct`, `up_to`가 null이면 그 이상 전체), `skip_generation.rate` 할증, `filing_credit.rate` 신고세액공제, `min_base` 과세최저한, `aggregate` 10년 합산, `assumption`, `checked_at`, `notes`. 항목마다 `title`·`source`. 계산은 `docs/metrics.md` 5-3 |
 | `area_groups` | 면적 그룹 (`config/area_groups.yaml` 그대로) |
 | `area_pyeong` | 평형 어림 기준 (v0.7~, `config/area_groups.yaml` → `pyeong`): `supply_ratio` 전용률, `m2_per_pyeong` 1평(㎡). 평형 = 전용면적 ÷ `supply_ratio` ÷ `m2_per_pyeong` (`docs/metrics.md` 3장) |
 | `regions` | `[{code, name, units}]` 구별 목록 단위 수 |
@@ -33,6 +34,7 @@
 | `macro` | 금리·주가(있을 때만, v0.16~, 한국은행 ECOS, `scripts/collect_macro_v1.py`): `source`, `fetched_at` 수집 시각, `series` 계열별 `{name, unit, table, stat, item, first, last, months}`, `min_months` 창 평균을 낼 최소 달 수, `dims` 나눠 보기 이름·묶음(`config/macro.yaml`), `years` 해마다 `{k, base_rate·mortgage_rate·ktb3·kospi: [창 평균, 앞 창 대비 변화(코스피는 비율, 금리는 %p)]}`, `hikes` 기준금리를 올리던 기간 `[[첫 인상 달, 마지막 인상 달], ...]`("YYYY-MM") |
 | `lines` | 지하철 노선으로 찾기(있을 때만, v0.17~, `config/lines.yaml`, `docs/lines.md`): `radius` 역에서 직선거리 선택지 `{options, default}`(m), `max_m` 노선 파일에 실은 단지의 최대 직선거리(m), `transfer_max_m` 같은 이름 다른 노선 역을 환승역으로 보는 거리(m), `items` 고를 수 있는 노선(설정 순서) `[{id, name, color, ns 실린 역 수, nc max_m 안 단지 수, gus 그 단지가 있는 구 코드}]`, `other` 단지가 없어 고를 수 없는 노선 `[{id, name, color}]`(환승 표시용), `built_at`·`source` 역 순서 표를 만든 시각과 출처 |
 | `value` | 조건 대비 가격(있을 때만, v0.15~, `docs/value.md`): `bandwidth_m`·`same_gu_only`·`gu_prior`·`weight_cap`·`comparables` 계산 기준(`config/value.yaml`), `label` 화면 표현 경계 `{low, high, very_low, very_high}`, `accuracy` 자기 단지를 빼고 맞힌 오차 `{median, by_n: [[거래 수 구간, 오차 중위, 단위 수], ...], units}`, `shares` 표현별 단위 비율, `effects` 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 `[[설명, 배수 − 1], ...]`, `units`·`dongs` 회귀에 쓴 단위·법정동 수 |
+| `solo` | 나홀로 아파트 판정(있을 때만, v0.19~, `config/solo.yaml`, `docs/solo.md`): `radius_m` 주변 단지를 찾는 직선 반경(m), `multi_dong` 이 동 수 이상인 단지를 주변 아파트 단지로 셈, `trade_since` 실거래 신고 동 이름을 센 기간의 시작일, `zone` 상업지역 판정 자료 `{source, date}`(없으면 null), `built_at` 판정 표를 만든 시각, `counts` 앱 목록 단지 기준 `{complexes, judged 판정한 단지, one 1개 동, solo 나홀로, by_source 동 수 출처별 단지 수}` |
 
 ## list/{구코드}.json — 목록
 
@@ -67,10 +69,12 @@
 | `ve` | 예상 가격(만원) = 예상 ㎡당 가격 × `na` |
 | `mu` | 상승기 탄력(v0.16~, `docs/market.md`): 서울이 많이 오른 해(같은 단지 기준 +5% 이상)에 같은 구 가운데보다 더 오른 정도(해마다 ±30%p에서 자름)의 평균. 그런 해가 3번 미만이면 null |
 | `mw` | 약세기 방어력(v0.16~): 서울이 약했던 해(+2% 미만, 내린 해 포함)에 같은 구 가운데보다 더 오른 정도의 평균. 그런 해가 3번 미만이면 null |
+| `dn` | 동 수 (v0.19~, `docs/solo.md`): 공동주택 단지 정보 동수와 실거래 신고 동 이름 수 중 큰 값, 동마다 나뉜 단지는 묶어 더한 값. 모르면 null. 판정 표가 없으면 키가 없다 |
+| `so` | 나홀로 판정 비트 (v0.19~): 1 = 1개 동, 2 = 직선 `solo.radius_m` 안에 동이 `solo.multi_dong`개 이상인 다른 아파트 단지 없음, 4 = 상업지역(용도지역 자료가 있을 때). 나홀로 = 1이면서 2 또는 4. 판정 못 하면 null |
 
 ## detail/{구코드}.json — 상세
 
-`{code, name, as_of, units: {"{id}|{g}": {...}}, cx: {"{id}": {...}}, lc: {"{id}": {...}}, nm: {"{id}": 단지명}}` (`nm`은 v0.15~, `vc`에 나오는 비교 단지 이름)
+`{code, name, as_of, units: {"{id}|{g}": {...}}, cx: {"{id}": {...}}, lc: {"{id}": {...}}, nm: {"{id}": 단지명}, sl: {"{id}": {...}}}` (`nm`은 v0.15~, `vc`에 나오는 비교 단지 이름. `sl`은 v0.19~, 판정 표가 있을 때만)
 
 | 키 | 뜻 |
 |---|---|
@@ -116,6 +120,17 @@
 | `an`, `ab` | 반경 안 학원·교습소 수, 그 학원이 든 건물 수 (학원 건물 좌표를 받은 뒤) |
 | `cw` | 업무지구별 시간 `{key: [분, 출발역, 걷기 분, 환승 수]}` (경로 시간표를 받은 뒤) |
 | `cr` | 업무지구 접근성 원값 (목록 `cm`과 같음) |
+
+`sl` — 단지(id)별 나홀로 판정 근거 (v0.19~, `docs/solo.md`). 좌표와 동 수로 판정한 단지만 있다.
+
+| 키 | 뜻 |
+|---|---|
+| `dn` | 동 수 (목록 `dn`과 같음) |
+| `ds` | 동 수 출처: `kapt` 공동주택 단지 정보, `trade` 실거래 신고 동 이름(2023년~), `blank` 동 이름 없이 신고돼 1개 동으로 어림, `group` 동마다 나뉜 실거래 단지를 묶음 |
+| `gn` | 묶은 실거래 단지 수 (묶지 않았으면 1) |
+| `nr`, `mn` | 직선 `meta.solo.radius_m` 안 다른 단지 수, 그중 동이 `meta.solo.multi_dong`개 이상인 단지 수 |
+| `z` | 용도지역 이름 (자료가 있을 때만, 없으면 null) |
+| `so` | 판정 비트 (목록 `so`와 같음) |
 
 ## lines/{노선id}.json — 지하철 노선으로 찾기 (v0.17~)
 

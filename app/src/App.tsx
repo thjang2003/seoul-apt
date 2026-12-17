@@ -5,6 +5,7 @@ import { Footer } from './components/Footer';
 import { Home } from './components/Home';
 import { ListPage } from './components/ListPage';
 import { loadBacktest, loadLine, loadList, loadMeta } from './lib/data';
+import { giftTax } from './lib/gift';
 import { nearMap, radiusOf, selectedLines } from './lib/lines';
 import { affordability, affordabilityWithLoan, filterUnits, matchRange, matchUnits, sortMatches, withScores } from './lib/recommend';
 import { parseHash, type Route } from './lib/route';
@@ -127,15 +128,21 @@ export default function App() {
   };
 
   // 내 조건으로 찾기: 대출을 직접 넣으면 현금 + 대출이 예산, 연소득으로 계산하면 가격마다 대출 한도를 다시 구한다
-  const { cash, loan, lmode, income, debt, rate, rtype, years, first } = inp;
+  // 증여받을 돈이 있으면 증여세를 뺀 금액을 현금에 더한다 (v0.19~)
+  const { cash, loan, lmode, income, debt, rate, rtype, years, first, gift: giftAmt, donor, gmar, gprior } = inp;
+  const gift = useMemo(
+    () => (meta?.gift && giftAmt > 0 ? giftTax({ amount: giftAmt, donor, marriage: gmar, prior: gprior }, meta.gift) : null),
+    [meta, giftAmt, donor, gmar, gprior],
+  );
+  const cashAll = cash + (gift?.net ?? 0);
   const afford = useMemo(() => {
     if (!meta) return null;
     if (lmode === 'income' && meta.loan) {
       const li = { income, debt, rate: rate ?? meta.loan.rate.default, rtype, years, first };
-      return affordabilityWithLoan(cash, li, meta.loan, meta.costs);
+      return affordabilityWithLoan(cashAll, li, meta.loan, meta.costs);
     }
-    return affordability(cash + loan, meta.costs);
-  }, [meta, cash, loan, lmode, income, debt, rate, rtype, years, first]);
+    return affordability(cashAll + loan, meta.costs);
+  }, [meta, cashAll, loan, lmode, income, debt, rate, rtype, years, first]);
   // 노선으로 찾기는 고른 노선 역 반경 안 단지만 (한 단지는 노선마다 가장 가까운 역 하나에 붙는다)
   const lineFiles = useMemo(() => lineSel.map((x) => lfiles[x.id]).filter((f): f is LineFile => f != null), [lineSel, lfiles]);
   const near = useMemo(() => (byLine ? nearMap(lineFiles, radius) : null), [byLine, lineFiles, radius]);
@@ -232,6 +239,7 @@ export default function App() {
         match={mi >= 0 ? matches[mi] : null}
         rank={mi >= 0 ? 1 + matches.filter((m) => m.score != null && m.score > (matches[mi].score ?? -1)).length : 0}
         total={matches.length}
+        budget={afford.budget}
         set={set}
         bt={bt}
       />
@@ -244,7 +252,10 @@ export default function App() {
         update={update}
         sample={sample}
         afford={afford}
+        gift={gift}
+        cashAll={cashAll}
         units={filtered}
+        all={selUnits}
         matches={matches}
         pending={pending}
         failed={failed}

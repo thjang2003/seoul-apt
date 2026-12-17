@@ -67,6 +67,31 @@ export interface LoanConfig {
   notes: string[];
 }
 
+/** 증여자 구분 (config/gift.yaml donors.items) */
+export type DonorKey = 'parent' | 'grand' | 'spouse' | 'relative' | 'none';
+
+/** 증여세 기준값 (config/gift.yaml, v0.19~). 금액은 만원 */
+export interface GiftConfig {
+  assumption: string;
+  checked_at: string;
+  donors: {
+    title: string;
+    source: string;
+    /** deduction: 증여재산공제 한도, lineal: 직계존속(혼인·출산 공제 대상), skip: 세대를 건너뛴 증여(할증) */
+    items: { key: DonorKey; label: string; deduction: number; lineal?: boolean; skip?: boolean }[];
+    minor_lineal: number;
+  };
+  marriage: { title: string; source: string; amount: number; note: string };
+  /** 과세표준이 up_to 이하인 첫 구간: 과세표준 × rate − deduct */
+  rates: { title: string; source: string; brackets: { up_to: number | null; rate: number; deduct: number }[] };
+  skip_generation: { title: string; source: string; rate: number; note: string };
+  filing_credit: { title: string; source: string; rate: number; note: string };
+  /** 과세최저한: 과세표준이 이 금액 미만이면 증여세 없음 */
+  min_base: number;
+  aggregate: { title: string; source: string; note: string };
+  notes: string[];
+}
+
 export interface PyeongBasis {
   supply_ratio: number;
   m2_per_pyeong: number;
@@ -258,6 +283,8 @@ export interface Meta {
   costs: Costs;
   /** 대출 한도 추정 기준값 (v0.6부터, 옛 자료에는 없음) */
   loan?: LoanConfig;
+  /** 증여세 기준값 (v0.19부터, 옛 자료에는 없음) */
+  gift?: GiftConfig;
   area_groups: AreaGroup[];
   /** 평형(공급면적) 어림 기준: 공급면적 = 전용 ÷ supply_ratio, 1평 = m2_per_pyeong㎡ (v0.7~) */
   area_pyeong?: PyeongBasis;
@@ -281,6 +308,23 @@ export interface Meta {
   macro?: MacroMeta;
   /** 지하철 노선으로 찾기 (v0.17~, data/ref/line_stations.csv와 단지 좌표가 있을 때만) */
   lines?: LinesMeta;
+  /** 나홀로 아파트 판정 기준 (v0.19~, data/ref/complex_solo.csv가 있을 때만) */
+  solo?: SoloMeta;
+}
+
+/** 나홀로 아파트 판정 기준과 집계 (config/solo.yaml, scripts/build_solo_v1.py) */
+export interface SoloMeta {
+  /** 주변 아파트 단지를 찾는 직선 반경(m) */
+  radius_m: number;
+  /** 이 동 수 이상인 단지를 "주변 아파트 단지"로 센다 */
+  multi_dong: number;
+  /** 실거래 신고 동 이름을 센 기간의 시작일 */
+  trade_since?: string | null;
+  /** 상업지역 판정 자료 (없으면 null) */
+  zone: { source: string; date: string | null } | null;
+  /** 앱 목록 단지 수: 전체, 판정한 단지, 1개 동, 나홀로, 동 수 출처별 */
+  counts: { complexes: number; judged: number; one: number; solo: number; by_source: Record<string, number> };
+  built_at: string | null;
 }
 
 /** 지하철 노선 (meta.lines.items, 설정 순서) */
@@ -491,6 +535,10 @@ export interface ListUnit {
   /** 상승기 탄력·약세기 방어력: 서울이 많이 오른 해·약했던 해에 같은 구 가운데보다 더 오른 정도의 평균 (v0.16~) */
   mu?: number | null;
   mw?: number | null;
+  /** 동 수 (공동주택 단지 정보, 없으면 실거래 신고의 동 이름으로 어림, v0.19~). 모르면 null */
+  dn?: number | null;
+  /** 나홀로 판정 비트 (v0.19~): 1 = 1개 동, 2 = 직선 반경 안에 2개 동 이상 아파트 단지 없음, 4 = 상업지역. 판정 못 하면 null */
+  so?: number | null;
 }
 
 /** 앱 안에서 쓰는 단위: 목록 파일의 구 코드와 이름을 붙인다 */
@@ -590,6 +638,25 @@ export interface DetailFile {
   lc?: Record<string, LocationInfo>;
   /** 이 구 단지 이름 (조건 대비 가격의 비교 단지 표시, v0.15~) */
   nm?: Record<string, string>;
+  /** 단지(apt_id)별 나홀로 판정 근거 (v0.19~, 판정 표가 있을 때만) */
+  sl?: Record<string, SoloInfo>;
+}
+
+/** 나홀로 판정 근거 (data/ref/complex_solo.csv) */
+export interface SoloInfo {
+  /** 동 수 (실거래가 동마다 나눈 단지는 묶어 더한 값), 모르면 null */
+  dn: number | null;
+  /** 동 수 출처: kapt(공동주택 단지 정보) / trade(실거래 신고 동 이름) / blank(동 이름 없이 신고 → 1개 동으로 봄) / group(묶은 단지) */
+  ds: string | null;
+  /** 묶은 실거래 단지 수 */
+  gn: number | null;
+  /** 직선 반경 안 다른 단지 수, 그중 동이 multi_dong개 이상인 단지 수 */
+  nr: number | null;
+  mn: number | null;
+  /** 용도지역 (자료가 있을 때만) */
+  z: string | null;
+  /** 판정 비트 (목록 so와 같음) */
+  so: number | null;
 }
 
 /** 단지 위치: 필지 중심 좌표, 가까운 역(이름·노선·직선거리 m), 800m 안 역 수, 단지·역 지면 높이와 차이(m, 근사) */

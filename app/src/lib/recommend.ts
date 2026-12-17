@@ -1,5 +1,7 @@
 // "조건에 맞는 단지" 고르기와 정렬. 매수 권유가 아니라 예산·가격대 조건에 맞는지만 따진다.
 import { maxAffordable, totalNeed } from './costs';
+import { spanText } from './format';
+import { agesFromYears } from './stepRange';
 import { loanLimits, maxAffordableWithLoan, monthlyPayment, RATE_STEP, rateSteps, termYears, type Bind, type LoanInput, type LoanLimits } from './loan';
 import type { Part, Scored } from './score';
 import type { Costs, ListUnit, LoanConfig, Unit } from './types';
@@ -12,11 +14,30 @@ export type Mode = 'price' | 'budget';
 export interface Filters {
   /** 비어 있으면 모든 면적 그룹 */
   groups: string[];
+  /** 준공연도 범위 (화면에서는 연식으로 고른다, v0.19~) */
   yearFrom: number | null;
   yearTo: number | null;
+  /** 세대수 범위 (v0.19~). 세대수를 모르는 단지는 hhUnknown일 때만 남긴다 */
+  hhMin: number | null;
+  hhMax: number | null;
+  hhUnknown: boolean;
+  /** 나홀로 아파트 빼기 (v0.19~): 1개 동이면서 주변에 아파트 단지가 없거나 상업지역. soloAll이면 1개 동 단지 모두 */
+  hideSolo: boolean;
+  soloAll: boolean;
   /** 표본 적음(최근 12개월 거래 3건 미만) 숨기기 */
   hideLow: boolean;
 }
+
+/** 나홀로 판정 비트 (목록 단위 so): 1개 동 / 직선 반경 안에 2개 동 이상 아파트 단지 없음 / 상업지역 */
+export const SOLO_ONE = 1;
+export const SOLO_ALONE = 2;
+export const SOLO_COMM = 4;
+
+/** 나홀로 아파트: 1개 동이면서 주변에 아파트 단지가 없거나 상업지역 (판정할 수 없으면 false) */
+export const isSolo = (so: number | null | undefined): boolean => so != null && (so & SOLO_ONE) !== 0 && (so & (SOLO_ALONE | SOLO_COMM)) !== 0;
+
+/** 세대수 범위를 정했는지 */
+export const hhSet = (f: Pick<Filters, 'hhMin' | 'hhMax'>) => f.hhMin != null || f.hhMax != null;
 
 /** 예산과 면적 구분별 매수 가능 최대 가격 (전용 85㎡ 초과는 농어촌특별세가 붙어 조금 낮다) */
 export interface Afford {
@@ -107,6 +128,31 @@ export const isLarge = (u: Pick<Unit, 'amax'>, costs: Costs) => u.amax > costs.a
 
 export const maxFor = (u: Pick<Unit, 'amax'>, a: Afford, costs: Costs) => (isLarge(u, costs) ? a.large : a.small);
 
+/** 적용한 단지 조건을 짧은 글로 (목록 머리말, v0.19): ["연식 10년 이하", "300세대 이상", "나홀로 뺌"] */
+export function conditionText(f: Filters, year: number): string[] {
+  const out: string[] = [];
+  if (f.yearFrom != null || f.yearTo != null) {
+    const [a, b] = agesFromYears(year, f.yearFrom, f.yearTo).map((v) => (v == null ? null : Math.max(0, v)));
+    out.push(`연식 ${spanText(a, b, '년')}`);
+  }
+  if (hhSet(f)) out.push(`${spanText(f.hhMin, f.hhMax, '세대')}${f.hhUnknown ? '(세대수 모름 포함)' : ''}`);
+  if (f.hideSolo) out.push(f.soloAll ? '1개 동 단지 뺌' : '나홀로 아파트 뺌');
+  return out;
+}
+
+/** 세대수 조건: 범위를 정하지 않았으면 모두, 정했으면 범위 안(세대수를 모르는 단지는 unknown일 때만) */
+export function hhOk(hh: number | null | undefined, f: Pick<Filters, 'hhMin' | 'hhMax' | 'hhUnknown'>): boolean {
+  if (!hhSet(f)) return true;
+  if (hh == null || !(hh > 0)) return f.hhUnknown;
+  return hh >= (f.hhMin ?? 0) && hh <= (f.hhMax ?? Infinity);
+}
+
+/** 나홀로 조건: 빼기를 켰을 때 나홀로(soloAll이면 1개 동 단지 모두)를 뺀다. 판정할 수 없는 단지는 남긴다 */
+export function soloOk(so: number | null | undefined, f: Pick<Filters, 'hideSolo' | 'soloAll'>): boolean {
+  if (!f.hideSolo || so == null) return true;
+  return f.soloAll ? (so & SOLO_ONE) === 0 : !isSolo(so);
+}
+
 export function filterUnits(units: Unit[], f: Filters): Unit[] {
   const gs = new Set(f.groups);
   return units.filter(
@@ -114,6 +160,8 @@ export function filterUnits(units: Unit[], f: Filters): Unit[] {
       (gs.size === 0 || gs.has(u.g)) &&
       (f.yearFrom == null || (u.b != null && u.b >= f.yearFrom)) &&
       (f.yearTo == null || (u.b != null && u.b <= f.yearTo)) &&
+      hhOk(u.hh, f) &&
+      soloOk(u.so, f) &&
       !(f.hideLow && u.lo),
   );
 }

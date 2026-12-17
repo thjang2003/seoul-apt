@@ -6,6 +6,7 @@
 - detail/{구코드}.json  상세 화면용 분기·연 시계열, 기간별 중위가, 전고점, 최근 거래 내역,
                        단지 정보(cx: 공동주택 단지 정보와 연결된 단지만 — 세대수·동수·사용승인일·주차 등)
 - lines/{노선id}.json   지하철 노선으로 찾기: 역 순서·구간·환승과 역마다 가까운 단지·직선거리 (v0.17~)
+- 나홀로 아파트 판정(v0.19~): 목록 dn·so, 상세 sl, meta.solo (data/ref/complex_solo.csv, scripts/build_solo_v1.py)
 
 키 이름은 파일 크기를 줄이려고 짧게 썼고, 뜻은 docs/data_schema.md에 적어 두었다.
 """
@@ -25,6 +26,7 @@ from .location import REF_DIR, load_location
 from .macro import COLS as MACRO_COLS, hike_periods, load_macro, macro_config, window_means, yearly_macro
 from .school_zone import load_school_zone
 from .settings import APP_DATA_DIR, load_config, now_kst, seoul_regions
+from .solo import ONE, is_solo, load_solo
 from .value import UNIT, accuracy, build_input, condition_value, effects, label_shares, static_table, value_config
 
 SOURCES = [
@@ -150,6 +152,28 @@ def _commute_detail(cm: dict, keys: list[str]) -> dict:
     return {"cw": out, "cr": _f(cm.get("raw"), 3)}
 
 
+def _solo_detail(r: dict) -> dict:
+    """상세 나홀로 판정 근거: 동 수와 출처, 묶은 실거래 단지 수, 반경 안 다른 단지 수와 그중 동 2개 이상, 용도지역, 판정 비트."""
+    return {"dn": _i(r.get("dn")), "ds": _s(r.get("dsrc")), "gn": _i(r.get("grp_n")), "nr": _i(r.get("near")),
+            "mn": _i(r.get("near_multi")), "z": _s(r.get("zone")), "so": _i(r.get("so"))}
+
+
+def _solo_meta(ref: dict, rows: dict, listed: set) -> dict:
+    """meta.solo: 판정 기준(config/solo.yaml을 쓴 build_solo_v1.py 결과)과 앱 목록 단지 기준 집계."""
+    so = [rows[a]["so"] for a in listed if a in rows and pd.notna(rows[a].get("so"))]
+    src: dict[str, int] = {}
+    for a in listed:
+        if a in rows and pd.notna(rows[a].get("so")):
+            k = str(rows[a].get("dsrc") or "")
+            src[k] = src.get(k, 0) + 1
+    return {
+        "radius_m": ref.get("radius_m"), "multi_dong": ref.get("multi_dong"), "trade_since": ref.get("trade_since"),
+        "zone": ref.get("zone"), "built_at": ref.get("built_at"),
+        "counts": {"complexes": len(listed), "judged": len(so), "one": sum(1 for v in so if int(v) & ONE),
+                   "solo": sum(1 for v in so if is_solo(v)), "by_source": src},
+    }
+
+
 def export_all(
     res: dict, cfg: dict, data_range: tuple[str, str], rent_available: bool, out_dir: Path = APP_DATA_DIR,
     complexes: pd.DataFrame | None = None, kapt_stats: dict | None = None,
@@ -170,6 +194,9 @@ def export_all(
     sz_rows = {} if sz_df is None else {r["id"]: r for r in sz_df.to_dict("records")}
     cm_rows = {} if cm_df is None else {r["id"]: r for r in cm_df.to_dict("records")}
     cm_keys = [d["key"] for d in load_config("subway")["destinations"]] if cm_rows else []
+    # 나홀로 아파트 판정 (data/ref/complex_solo.csv, scripts/build_solo_v1.py, v0.19~). 표가 없으면 싣지 않는다
+    solo_df = load_solo()
+    so_rows = {} if solo_df is None else {r["id"]: r for r in solo_df.to_dict("records")}
 
     # 조건 대비 가격 (data_pipeline/value.py, v0.15~): 주변 같은 구 단지 시세를 이 단지 조건으로 고친 예상 가격과 비교
     vcfg = value_config()
@@ -233,7 +260,7 @@ def export_all(
         code = region["code"]
         part = units[units["sgg_cd"] == code].sort_values(["name", "area_group"])
         unit_counts[code] = len(part)
-        list_rows, details, cx, lc = [], {}, {}, {}
+        list_rows, details, cx, lc, sl = [], {}, {}, {}, {}
         # 비교 단위 이름표 (조건 대비 가격의 주변 단지는 같은 구 안이라 이 구 단지 이름만 있으면 된다)
         names = {str(k): v for k, v in part.drop_duplicates("apt_id").set_index("apt_id")["name"].items()}
         for r in part.to_dict("records"):
@@ -247,6 +274,9 @@ def export_all(
                     lc[r["apt_id"]].update(_school_detail(sz_rows[r["apt_id"]]))
                 if r["apt_id"] in cm_rows:
                     lc[r["apt_id"]].update(_commute_detail(cm_rows[r["apt_id"]], cm_keys))
+            so = so_rows.get(r["apt_id"])
+            if so is not None and r["apt_id"] not in sl:
+                sl[r["apt_id"]] = _solo_detail(so)
             key = (r["apt_id"], r["area_group"])
             vv = vrows.get((r["apt_id"], str(r["area_group"])))
             list_rows.append({
@@ -270,6 +300,9 @@ def export_all(
                 # 가까운 역 이름·직선거리(m)·역과 높이 차(m, 단지 − 역) (v0.9~)
                 **_loc_list(loc_rows.get(r["apt_id"]), sz_rows.get(r["apt_id"]) if sz_rows else None,
                             cm_rows.get(r["apt_id"]) if cm_rows else None),
+                # 동 수와 나홀로 판정 비트(1 = 1개 동, 2 = 반경 안에 동 2개 이상 단지 없음, 4 = 상업지역) (v0.19~)
+                **({"dn": _i(so.get("dn")), "so": _i(so.get("so"))} if so is not None
+                   else {"dn": None, "so": None} if so_rows else {}),
             })
             details[f"{r['apt_id']}|{r['area_group']}"] = {
                 "jibun": r["jibun"], "road": r["road"],
@@ -288,7 +321,8 @@ def export_all(
         base = {"code": code, "name": region["name"], "as_of": _date(res["as_of"])}
         sizes[f"list/{code}.json"] = _dump(out_dir / "list" / f"{code}.json", {**base, "units": list_rows})
         sizes[f"detail/{code}.json"] = _dump(out_dir / "detail" / f"{code}.json",
-                                             {**base, "units": details, "cx": cx, "lc": lc, "nm": names})
+                                             {**base, "units": details, "cx": cx, "lc": lc, "nm": names,
+                                              **({"sl": sl} if so_rows else {})})
 
     gu = res["gu"]
     meta = {
@@ -309,6 +343,7 @@ def export_all(
         "rent_available": rent_available,
         "costs": load_config("costs"),
         "loan": load_config("loan"),  # 대출 한도 추정 기준값 (config/loan.yaml, 내 조건으로 찾기 → 연소득으로 계산)
+        "gift": load_config("gift"),  # 증여세 추정 기준값 (config/gift.yaml, 내 조건으로 찾기 → 증여받을 돈, v0.19~)
         "area_groups": load_config("area_groups")["groups"],
         "area_pyeong": load_config("area_groups").get("pyeong"),  # 평형(공급면적) 어림 기준 (전용률 가정)
         # 내 기준 점수 기본값 (config/score.yaml)과 과거 검증 반영 점수에 쓰는 구 안 5분위 경계
@@ -338,6 +373,8 @@ def export_all(
     ref_meta = json.loads((REF_DIR / "meta.json").read_text(encoding="utf-8")) if (REF_DIR / "meta.json").exists() else {}
     if sz_rows:
         meta["school"] = ref_meta.get("school", {})
+    if so_rows:
+        meta["solo"] = _solo_meta(ref_meta.get("solo", {}), so_rows, set(units["apt_id"]))
     if cm_rows:
         meta["commute"] = ref_meta.get("commute", {})
     if vrows:

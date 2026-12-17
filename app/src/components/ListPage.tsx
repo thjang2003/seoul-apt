@@ -4,7 +4,7 @@
 import { useMemo, type CSSProperties } from 'react';
 import { area, dot, eok, groupPyeong, num, pct, unitFlags, unitPyeong, ymLabel } from '../lib/format';
 import { lineLookup, meters, runText, stationRows, withRo, type Near } from '../lib/lines';
-import { priceOf, type Afford, type Match, type SortKey } from '../lib/recommend';
+import { conditionText, isSolo, priceOf, type Afford, type Match, type SortKey } from '../lib/recommend';
 import { aptHash } from '../lib/route';
 import { balanceOf, type CritSettings } from '../lib/score';
 import type { Inputs, LineView } from '../lib/storage';
@@ -76,6 +76,7 @@ function Row({
   // 조건 대비 가격 (v0.15~): 예상 가격보다 많이 낮으면 넣지 못한 조건(재건축·동·향·소형 단지·자료 오류 등)을 확인하라고 표시
   const band = vlab ? valueBand(u.vr, vlab) : null;
   if (band === 'vlow') flags.push('조건보다 많이 낮음: 이유 확인');
+  if (isSolo(u.so)) flags.push('나홀로 아파트');
   const chg = p === 1 ? u.c1 : p === 2 ? u.c2 : u.c3;
   const bar = m.score != null ? m.score / 100 : !price && m.fit != null ? m.fit : null;
   return (
@@ -201,6 +202,7 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
     ['jr', meta.rent_available ? '전세가율 높은 순' : '전세가율 순 (전월세 수집 후)', meta.rent_available],
   ];
 
+  const conds = conditionText(inp, Number(meta.as_of.slice(0, 4)));
   const title = pending.length
     ? '단지 자료를 불러오는 중…'
     : price
@@ -221,6 +223,7 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
             {price
               ? `가격대 ${rangeText(inp.pmin, inp.pmax)}`
               : `매수 가능 최대 ${eok(afford.small)} (85㎡ 초과 ${eok(afford.large)})`}
+            {conds.length ? ` · ${conds.join(' · ')}` : ''}
           </p>
         </div>
       </header>
@@ -242,6 +245,12 @@ export function ListPage({ meta, inp, update, afford, filtered, matches, shown, 
               <input type="checkbox" checked={inp.hideLow} onChange={(e) => update({ hideLow: e.target.checked })} />
               표본 적음 숨기기
             </label>
+            {meta.solo && (
+              <label className="chk">
+                <input type="checkbox" checked={inp.hideSolo} onChange={(e) => update({ hideSolo: e.target.checked })} />
+                나홀로 아파트 빼기
+              </label>
+            )}
             {lines && (
               <div className="lview">
                 <span>보기</span>

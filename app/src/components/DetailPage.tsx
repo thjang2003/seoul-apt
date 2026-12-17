@@ -6,14 +6,15 @@ import { costBreakdown } from '../lib/costs';
 import { loadDetail } from '../lib/data';
 import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, unitFlags, unitPyeong, won, ymLabel } from '../lib/format';
 import { monthSpan } from '../lib/market';
-import { priceOf, type Match } from '../lib/recommend';
+import { isSolo, priceOf, type Match } from '../lib/recommend';
 import { balanceOf, critName, critText, evidenceSetting, groupOf, PRICE_GROUP, signalOf, type CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
-import type { Backtest, ComplexInfo, DetailUnit, LocationInfo, Meta, Unit } from '../lib/types';
+import type { Backtest, ComplexInfo, DetailUnit, LocationInfo, Meta, SoloInfo, Unit } from '../lib/types';
 import { BAND_NAMES, valueBand, vrPct } from '../lib/value';
 import { CagrBars } from './CagrBars';
 import { ComplexSection } from './ComplexSection';
 import { LocationSection } from './LocationSection';
+import { SoloSection } from './SoloSection';
 import { MarketSection } from './MarketSection';
 import { CostList } from './CostList';
 import { NowCalc } from './NowCalc';
@@ -35,6 +36,8 @@ interface Props {
   match: Match | null;
   rank: number;
   total: number;
+  /** 내 조건으로 찾기의 예산 (현금 + 증여세를 뺀 증여 + 대출) */
+  budget: number;
   set: CritSettings;
   bt: Backtest | null;
 }
@@ -59,11 +62,12 @@ function firstFullYear(meta: Meta) {
 /** 기간별 표에 보여 줄 창: 최근, 1·2·3·5·10년 전 */
 const PERIOD_KS = [0, 1, 2, 3, 5, 10];
 
-export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, total, set, bt }: Props) {
+export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, total, budget, set, bt }: Props) {
   const [det, setDet] = useState<DetailUnit | null | undefined>(undefined);
   const [names, setNames] = useState<Record<string, string>>({});
   const [cx, setCx] = useState<ComplexInfo | null>(null);
   const [lc, setLc] = useState<LocationInfo | null>(null);
+  const [sl, setSl] = useState<SoloInfo | null>(null);
   const [got, setGot] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [mode, setMode] = useState<'y' | 'q'>('y');
@@ -73,6 +77,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
     setDet(undefined);
     setCx(null);
     setLc(null);
+    setSl(null);
     setErr(null);
     setGot(0);
     loadDetail(gu, (b) => {
@@ -84,6 +89,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
         setNames(f.nm ?? {});
         setCx(f.cx?.[id] ?? null);
         setLc(f.lc?.[id] ?? null);
+        setSl(f.sl?.[id] ?? null);
       },
       (e: unknown) => {
         if (live) setErr(String(e));
@@ -128,14 +134,14 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
       : '분기별 중위 거래가 · 누르면 그 분기 값';
 
   const price = inp.mode === 'price';
-  const budget = inp.cash + inp.loan;
+  // 내 조건으로 찾기의 예산: 현금(증여세를 뺀 증여 포함) + 대출(연소득으로 계산하면 매수 가능 가격의 한도)
   // 평형은 전용면적을 전용률로 나눈 어림값 (config/area_groups.yaml pyeong)
   const py = unit ? unitPyeong(unit.amin, unit.amax, meta.area_pyeong) : '';
   // 지금 기준 가격(추정): 최근 거래를 구 가격 흐름으로 기준 달에 맞춘 값. 옛 자료에는 없어 12개월 중위가를 쓴다
   const nb = meta.now_price;
   const hasNow = unit?.nw != null && nb != null;
   const cur = unit ? priceOf(unit) : 0;
-  const flags = unit ? unitFlags(unit, meta.as_of).join(' · ') : '';
+  const flags = unit ? [...unitFlags(unit, meta.as_of), ...(isSolo(unit.so) ? ['나홀로 아파트'] : [])].join(' · ') : '';
   const cb = unit ? costBreakdown(cur, unit.amax, meta.costs) : null;
   const need = unit && cb ? cur + cb.total : 0;
   const gs = meta.gu[gu];
@@ -479,6 +485,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
 
             <div className="block">
               <ComplexSection meta={meta} cx={cx} />
+              <SoloSection meta={meta} sl={sl} />
               <LocationSection meta={meta} lc={lc} gap={meta.kapt != null} />
               <RelSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} gap={meta.kapt != null} />
               <MarketSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} bt={bt} set={set} />

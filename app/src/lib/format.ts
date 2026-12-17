@@ -152,3 +152,11 @@ export function rangeText(min: number | null, max: number | null): string {
   if (max != null) return `${eok(max)} 이하`;
   return '가격대 미입력';
 }
+
+/** 범위 글자 (v0.19): [최소, 최대] (null은 제한 없음) → "300~1,000세대", "10년 이하", "제한 없음" */
+export function spanText(lo: number | null, hi: number | null, unit: string, f: (v: number) => string = (v) => nf.format(v)): string {
+  if (lo == null && hi == null) return '제한 없음';
+  if (lo == null) return `${f(hi as number)}${unit} 이하`;
+  if (hi == null) return `${f(lo)}${unit} 이상`;
+  return `${f(lo)}~${f(hi)}${unit}`;
+}

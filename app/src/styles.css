@@ -486,3 +486,77 @@ tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 /* 표시가 여러 개면 좁은 화면(노선 역 순서 보기 등)에서 줄을 바꾼다 (v0.17) */
 .r4 .badge { white-space: normal; }
 .score-tbl tr.grp th { color: var(--ink); font-weight: 600; font-size: 14px; padding-top: 14px; }
+
+/* 증여받을 돈 (v0.19): 내 조건으로 찾기 입력 아래, 금액을 넣으면 주는 분과 공제를 묻는다 */
+.gift-in { display: grid; gap: 16px; }
+.keys.donors { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); max-width: 560px; }
+.lab.sec { margin-top: 18px; font-size: 15px; font-weight: 600; }
+.lab.sec + .costs { margin-top: 8px; }
+.costs.gift dt span { display: block; white-space: normal; font-size: 13px; }
+
+/* 단지 조건 (v0.19): 눈금 사이를 손잡이 두 개로 고르는 범위. 위에 고른 지역 단지 분포 막대 */
+.chk.sub { padding-left: 32px; }
+.srange { position: relative; max-width: 560px; }
+.srange .hist { display: flex; align-items: flex-end; gap: 2px; height: 48px; margin: 0 22px; }
+.srange .hist i { flex: 1; background: var(--line); border-radius: 3px 3px 0 0; }
+.srange .hist i.in { background: var(--ink); }
+.srange .track { position: relative; height: 44px; }
+.srange .track::before {
+  content: '';
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.srange .fill { position: absolute; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--ink); }
+.srange input[type='range'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.srange input[type='range'].up { z-index: 1; }
+.srange input[type='range']::-webkit-slider-runnable-track { height: 44px; background: none; border: 0; }
+.srange input[type='range']::-moz-range-track { height: 44px; background: none; border: 0; }
+/* 손잡이: 보이는 원은 22px, 누르는 자리는 44px (투명 테두리) */
+.srange input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: auto;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border: 11px solid transparent;
+  border-radius: 50%;
+  background: var(--face);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 2px var(--ink);
+  cursor: grab;
+}
+.srange input[type='range']::-moz-range-thumb {
+  pointer-events: auto;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border: 11px solid transparent;
+  border-radius: 50%;
+  background: var(--face);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 2px var(--ink);
+  cursor: grab;
+}
+.srange input[type='range']:focus-visible { outline: none; }
+.srange input[type='range']:focus-visible::-webkit-slider-thumb { box-shadow: inset 0 0 0 2px var(--ink), 0 0 0 3px var(--accent); }
+.srange input[type='range']:focus-visible::-moz-range-thumb { box-shadow: inset 0 0 0 2px var(--ink), 0 0 0 3px var(--accent); }
+.srange .ticks { position: relative; height: 18px; font-size: 13px; color: var(--ink2); }
+.srange .ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
