@@ -8,6 +8,7 @@ import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, unitFlags
 import { monthSpan } from '../lib/market';
 import { isSolo, priceOf, type Match } from '../lib/recommend';
 import { balanceOf, critName, critText, evidenceSetting, groupOf, PRICE_GROUP, signalOf, type CritSettings } from '../lib/score';
+import { naverHogaUrl, naverQuery } from '../lib/links';
 import type { Inputs } from '../lib/storage';
 import type { Backtest, ComplexInfo, DetailUnit, LocationInfo, Meta, SoloInfo, Unit } from '../lib/types';
 import { BAND_NAMES, valueBand, valueHidden, vrPct } from '../lib/value';
@@ -259,6 +260,17 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                           : '같은 면적 비교 자료 부족'
                 }
               />
+            </div>
+            {/* 호가 확인 (v0.25~): 네이버 단지 번호는 자동 수집 금지라 쓰지 않고, 동 + 단지 이름으로 네이버 통합검색을 새 창에 연다 (lib/links.ts) */}
+            <div className="hoga">
+              <a className="hogalink" href={naverHogaUrl(unit.nm, unit.dong)} target="_blank" rel="noopener noreferrer">
+                네이버에서 이 단지 호가 찾기 ↗
+              </a>
+              <p className="snote">
+                위 가격은 실거래로 만든 값이라 지금 매물로 나온 가격(호가)과 다를 수 있습니다. 누르면 네이버 검색(검색어 “
+                {naverQuery(unit.nm, unit.dong)}”)이 새 창으로 열리고, 검색 결과의 부동산 단지 정보에서 매물 호가를 볼 수 있습니다(작은
+                단지는 나오지 않을 수 있음). 호가는 파는 사람이 부른 값이라 실제 거래가와도 다를 수 있습니다.
+              </p>
             </div>
             {det && <NowCalc meta={meta} gu={gu} guName={guName} unit={unit} det={det} />}
 
@@ -519,6 +531,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                       meta={meta}
                       id={id}
                       name={unit.nm}
+                      dong={unit.dong}
                       lc={lc}
                       matches={matches}
                       lineSel={lineSel}

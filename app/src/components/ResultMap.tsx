@@ -1,11 +1,13 @@
 // 지도로 보기 (v0.22~): 목록 화면의 결과 지도와 상세 "위치"의 작은 지도, 단지를 눌렀을 때 카드.
 // v0.24~: 마우스를 올렸을 때 짧은 설명(단지 이름, 동·준공·세대수, 평형별 지금 기준 가격과 내 기준 점수). 2026-12-17 사용자 요청
 // "마우스를 갖다 대기만 해도 아파트 명과 점수가" — 점수만 있으면 비싼 단지가 높은 점수로 보여도 알 수 없어 가격을 함께 싣는다.
+// v0.25~: 단지 카드에 "네이버에서 호가 찾기"(동 + 단지 이름으로 네이버 통합검색, lib/links.ts)를 카카오맵 링크와 나란히 둔다.
 import { useMemo, type ReactNode } from 'react';
 import { eok, num, unitPyeong } from '../lib/format';
 import { fromLonLat, kakaoMapUrl, markersOf, toLonLat, type MapProj, type Marker } from '../lib/map';
 import { useMapData } from '../lib/mapData';
 import { priceOf, type Match } from '../lib/recommend';
+import { naverHogaUrl } from '../lib/links';
 import { aptHash } from '../lib/route';
 import type { LocationInfo, Meta } from '../lib/types';
 import { MapView } from './MapView';
@@ -47,9 +49,14 @@ function MapCard({ mk, meta, labels, proj }: { mk: Marker; meta: Meta; labels: M
           );
         })}
       </ul>
-      <a className="ext" href={kakaoMapUrl(u.nm, lat, lon)} target="_blank" rel="noopener noreferrer">
-        카카오맵에서 이 자리 보기 ↗
-      </a>
+      <div className="exts">
+        <a className="ext" href={kakaoMapUrl(u.nm, lat, lon)} target="_blank" rel="noopener noreferrer">
+          카카오맵에서 이 자리 보기 ↗
+        </a>
+        <a className="ext" href={naverHogaUrl(u.nm, u.dong)} target="_blank" rel="noopener noreferrer">
+          네이버에서 호가 찾기 ↗
+        </a>
+      </div>
     </div>
   );
 }
@@ -178,6 +185,7 @@ export function DetailMap({
   meta,
   id,
   name,
+  dong,
   lc,
   matches,
   lineSel,
@@ -186,6 +194,8 @@ export function DetailMap({
   meta: Meta;
   id: string;
   name: string;
+  /** 법정동 (네이버 호가 검색어, v0.25~) */
+  dong?: string;
   lc: LocationInfo | null | undefined;
   matches: Match[];
   lineSel: LineSel | null;
@@ -226,9 +236,14 @@ export function DetailMap({
                   <b>{name}</b>
                 </div>
                 <p className="ms">이 단지 (필지 중심)</p>
-                <a className="ext" href={kakaoMapUrl(name, lat, lon)} target="_blank" rel="noopener noreferrer">
-                  카카오맵에서 이 자리 보기 ↗
-                </a>
+                <div className="exts">
+                  <a className="ext" href={kakaoMapUrl(name, lat, lon)} target="_blank" rel="noopener noreferrer">
+                    카카오맵에서 이 자리 보기 ↗
+                  </a>
+                  <a className="ext" href={naverHogaUrl(name, dong)} target="_blank" rel="noopener noreferrer">
+                    네이버에서 호가 찾기 ↗
+                  </a>
+                </div>
               </div>
             );
           }

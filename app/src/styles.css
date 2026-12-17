@@ -369,7 +369,8 @@ details.crit > .note { max-width: 80ch; }
 .mcard .mu { list-style: none; margin: 8px 0 0; padding: 0; }
 .mcard .mu a { display: block; padding: 8px 0; border-top: 1px solid var(--line); text-decoration: none; }
 .mcard .mu a:hover b { text-decoration: underline; }
-.mcard .ext { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--ink2); padding: 4px 0; }
+.mcard .exts { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 6px; }
+.mcard .ext { display: inline-block; font-size: 13px; color: var(--ink2); padding: 4px 0; }
 .stcard { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 15px; }
 .stcard .xls { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; }
 /* 마우스를 올린 단지·역 설명 (v0.24~): 자리는 MapView가 잰 뒤 transform으로 놓는다 */
@@ -513,6 +514,22 @@ details.crit > .note { max-width: 80ch; }
 .fig.wide .v { font-size: clamp(34px, 9vw, 52px); letter-spacing: -0.02em; }
 .fig .s { font-size: 14px; color: var(--ink2); margin-top: 3px; }
 .fig .badge { margin-top: 6px; }
+/* 호가 확인 링크 (v0.25~) */
+.hoga { margin-top: 20px; }
+.hogalink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--face);
+  color: var(--ink);
+  font-size: 15px;
+  text-decoration: none;
+}
+.hogalink:hover { border-color: var(--ink2); }
+.hoga .snote { margin-top: 6px; max-width: 60em; }
 @media (min-width: 900px) {
   /* 넓은 화면: 큰 숫자는 왼쪽 두 줄, 나머지 4개 지표는 오른쪽 2×2 */
   .figs { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
