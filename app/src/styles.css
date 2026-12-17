@@ -372,6 +372,32 @@ details.crit > .note { max-width: 80ch; }
 .mcard .ext { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--ink2); padding: 4px 0; }
 .stcard { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 15px; }
 .stcard .xls { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; }
+/* 마우스를 올린 단지·역 설명 (v0.24~): 자리는 MapView가 잰 뒤 transform으로 놓는다 */
+.maptip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  visibility: hidden;
+  pointer-events: none;
+  max-width: min(270px, calc(100% - 12px));
+  background: var(--face);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px 6px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.maptip .th { display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 1.35; }
+.maptip .th .mk.no { min-width: 18px; height: 18px; font-size: 11px; }
+.maptip .ts { color: var(--ink2); font-size: 12px; }
+.maptip ul { list-style: none; margin: 4px 0 2px; padding: 0; }
+.maptip li { white-space: nowrap; }
+.maptip .tg { color: var(--ink2); }
+.maptip .tsc::before { content: ' · '; color: var(--ink2); }
+.maptip.st .stcard { font-size: 14px; gap: 2px 10px; }
+.maptip.st .stcard .xls { font-size: 12px; gap: 2px 10px; }
 .mapattr {
   position: absolute;
   right: 4px;

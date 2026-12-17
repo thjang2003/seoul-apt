@@ -1,6 +1,8 @@
 // 지도 (v0.22~): 검색 결과 단지와 지하철 노선·역을 바탕 지도(구 경계·물·녹지·도로) 위에 캔버스로 그린다.
 // 확대·축소: +/− 버튼, 두 손가락, Ctrl(⌘) + 휠(크게 보기에서는 휠만), 두 번 누르기. 옮기기: 마우스로 끌기, 두 손가락
 // (크게 보기에서는 한 손가락). 단지·역을 누르면 아래에 설명 카드가 열린다.
+// v0.24~: 컴퓨터에서 단지·역에 마우스를 올리기만 해도 옆에 짧은 설명(단지 이름·평형별 가격·내 기준 점수, 역 이름·노선)이 뜬다
+// (2026-12-17 사용자 요청). 휴대폰은 지금처럼 누르면 카드.
 // 바탕 지도는 Overture Maps 배포본(OpenStreetMap 기반, ODbL) → map/base.json (scripts/build_basemap_v1.py)
 import {
   useCallback,
@@ -69,6 +71,8 @@ interface Props {
   variant: 'list' | 'mini';
   /** 단지를 눌렀을 때 카드 내용 */
   card: (id: string) => ReactNode;
+  /** 단지에 마우스를 올렸을 때 짧은 설명 (v0.24~). 없으면 띄우지 않는다 */
+  tip?: (id: string) => ReactNode;
   /** 화면 읽기 프로그램용 설명 */
   label: string;
 }
@@ -129,10 +133,31 @@ function shapesPath(shapes: Pts[][], tol: number, poly: boolean): Path2D {
   return p;
 }
 
+/** 역 이름과 지나는 노선 (누른 카드·마우스를 올린 설명) */
+function StationLines({ st, lineNames }: { st: BaseMap['st'][number]; lineNames: Map<string, BaseMap['lines'][number]> }) {
+  return (
+    <div className="stcard">
+      <b>{st.n}역</b>
+      <span className="xls">
+        {[...new Set(st.m.map((m) => m.line))].map((id) => (
+          <span key={id} className="xl">
+            <i className="ldot" style={{ background: lineNames.get(id)?.color }} aria-hidden="true" />
+            {lineNames.get(id)?.name ?? id}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/** 같은 것을 같은 자리에서 가리키는지 */
+const sameHit = (a: Hit | null, b: Hit | null) =>
+  a === b || (a != null && b != null && a.kind === b.kind && a.key === b.key && a.sx === b.sx && a.sy === b.sy);
+
 /** 말줄임: 글자 수가 n을 넘으면 자른다 */
 const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, variant, card, label }: Props) {
+export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, variant, card, tip: tipOf, label }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const cvRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<View | null>(null);
@@ -147,6 +172,11 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
   const visLinesRef = useRef('');
   const [full, setFull] = useState(false);
   const [sel, setSel] = useState<Hit | null>(null);
+  /** 마우스를 올린 것 (v0.24~). 그리기에서는 tipRef를 읽고, 마우스 자리는 mouseRef(끌거나 밖이면 null) */
+  const [tip, setTip] = useState<Hit | null>(null);
+  const tipRef = useRef<Hit | null>(null);
+  const mouseRef = useRef<[number, number] | null>(null);
+  const tipElRef = useRef<HTMLDivElement>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [roads, setRoads] = useState<Roads | null>(null);
   const [visLines, setVisLines] = useState('');
@@ -243,6 +273,19 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
       widths.current.set(k, v);
     }
     return v;
+  }, []);
+
+  /** 마우스 자리에서 가리킨 것을 다시 찾는다 (마지막으로 그린 점 자리 기준). 가리킨 것이 바뀌었으면 true(고리를 다시 그림) */
+  const reHover = useCallback((): boolean => {
+    const p = mouseRef.current;
+    const hv = p ? hitTest(hitsRef.current, p[0], p[1], 4) : null;
+    const prev = tipRef.current;
+    if (sameHit(hv, prev)) return false;
+    tipRef.current = hv;
+    setTip(hv);
+    const cv = cvRef.current;
+    if (cv) cv.style.cursor = hv ? 'pointer' : '';
+    return hv?.kind !== prev?.kind || hv?.key !== prev?.key;
   }, []);
 
   const draw = useCallback(() => {
@@ -474,10 +517,7 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
     // 번호 붙인 단지 (1번이 맨 위)
     const top = visM.filter((m) => m.rank <= numbered && m.id !== focus?.id).sort((a, b) => b.rank - a.rank);
     const rNo = 10;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (const m of top) {
-      const [sx, sy] = toScreen(v, w, h, m.x, m.y);
+    const noMark = (sx: number, sy: number, rank: number) => {
       ctx.beginPath();
       ctx.arc(sx, sy, rNo + 2, 0, Math.PI * 2);
       ctx.fillStyle = c.face;
@@ -487,9 +527,15 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
       ctx.fillStyle = c.accent;
       ctx.fill();
       // 주황 바탕 위 번호는 어두운 글자 (흰 글자는 대비 3:1 안팎이라 읽기 어렵다)
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.fillStyle = '#111';
-      ctx.font = `700 ${m.rank >= 10 ? 11 : 12}px ${font}`;
-      ctx.fillText(String(m.rank), sx, sy + 0.5);
+      ctx.font = `700 ${rank >= 10 ? 11 : 12}px ${font}`;
+      ctx.fillText(String(rank), sx, sy + 0.5);
+    };
+    for (const m of top) {
+      const [sx, sy] = toScreen(v, w, h, m.x, m.y);
+      noMark(sx, sy, m.rank);
       blocked.push([sx - rNo - 2, sy - rNo - 2, sx + rNo + 2, sy + rNo + 2]);
       hits.push({ kind: 'cx', key: m.id, sx, sy, r: rNo + 2, pri: 3 });
       if (v.s >= S_CX_LABEL) {
@@ -527,6 +573,33 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
         const [sx, sy] = toScreen(v, w, h, at.x, at.y);
         ctx.beginPath();
         ctx.arc(sx, sy, sel.kind === 'cx' && sel.pri >= 3 ? 15 : 9, 0, Math.PI * 2);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = c.ink;
+        ctx.stroke();
+      }
+    }
+    // 마우스를 올린 것 (v0.24~): 겹친 점 사이에서도 보이게 맨 위에 다시 그리고 고리를 두른다 (누른 것과 같으면 그대로)
+    const hv = tipRef.current;
+    if (hv && !(sel && sel.kind === hv.kind && sel.key === hv.key)) {
+      let at: { x: number; y: number } | null | undefined = null;
+      if (hv.kind === 'cx') at = byId.get(hv.key) ?? (focus?.id === hv.key ? focus : null);
+      else at = base.st.find((s) => s.n === hv.key)?.m.find((m) => inView(m.x, m.y));
+      if (at && inView(at.x, at.y)) {
+        const [sx, sy] = toScreen(v, w, h, at.x, at.y);
+        const mk = hv.kind === 'cx' ? byId.get(hv.key) : undefined;
+        if (mk && mk.rank <= numbered && mk.id !== focus?.id) noMark(sx, sy, mk.rank);
+        else if (mk && mk.id !== focus?.id) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, rDot + 3, 0, Math.PI * 2);
+          ctx.fillStyle = c.face;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(sx, sy, rDot + 1.5, 0, Math.PI * 2);
+          ctx.fillStyle = c.accent;
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(sx, sy, hv.kind === 'st' ? rSt + 4 : hv.pri >= 3 ? 15 : 9, 0, Math.PI * 2);
         ctx.lineWidth = 2;
         ctx.strokeStyle = c.ink;
         ctx.stroke();
@@ -592,13 +665,15 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
     ctx.strokeText(sb.label, bx + 4, by - 4);
     ctx.fillText(sb.label, bx + 4, by - 4);
     hitsRef.current = hits;
+    // 확대·옮기기로 점이 움직였으면 마우스 아래 것을 다시 찾는다 (바뀌었으면 고리를 한 번 더 그림)
+    if ((mouseRef.current || tipRef.current) && reHover()) raf.current = requestAnimationFrame(() => drawRef.current());
     const vk = [...vis].sort().join(',');
     if (vk !== visLinesRef.current) {
       visLinesRef.current = vk;
       window.clearTimeout(legendTimer.current);
       legendTimer.current = window.setTimeout(() => setVisLines(visLinesRef.current), 250);
     }
-  }, [base, roads, markers, byId, numbered, focus, lineSel, selLines, selGus, sel, lineNames, drawLayer, pathOf, textW]);
+  }, [base, roads, markers, byId, numbered, focus, lineSel, selLines, selGus, sel, lineNames, drawLayer, pathOf, textW, reHover]);
   drawRef.current = draw;
 
   /** 다음 화면 새로 고침 때 한 번 그린다 */
@@ -736,12 +811,23 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
     };
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      // 끄는 동안은 마우스를 올린 설명을 숨긴다
+      if (mouseRef.current) {
+        mouseRef.current = null;
+        if (reHover()) request();
+      }
       pts.set(e.pointerId, local(e));
       if (e.pointerType === 'mouse' || pts.size > 1 || touchPan) cv.setPointerCapture(e.pointerId);
       if (pts.size === 1) start = null;
       restart();
     };
     const onMove = (e: PointerEvent) => {
+      // 마우스를 올리기만 했을 때 (단추를 누르지 않음): 가리킨 단지·역 설명 (v0.24~)
+      if (e.pointerType === 'mouse' && !pts.size) {
+        mouseRef.current = local(e);
+        if (reHover()) request();
+        return;
+      }
       if (!pts.has(e.pointerId) || !start) return;
       pts.set(e.pointerId, local(e));
       const arr = [...pts.values()];
@@ -794,6 +880,16 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
         warned = false;
         maybeRoads();
       }
+      // 마우스를 놓으면 그 자리 설명을 다시 찾는다
+      if (e.pointerType === 'mouse' && e.type === 'pointerup') {
+        mouseRef.current = p;
+        if (reHover()) request();
+      }
+    };
+    const onLeave = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || pts.size) return;
+      mouseRef.current = null;
+      if (reHover()) request();
     };
     const onWheel = (e: WheelEvent) => {
       if (!touchPan && !(e.ctrlKey || e.metaKey)) {
@@ -818,15 +914,17 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
     cv.addEventListener('pointermove', onMove);
     cv.addEventListener('pointerup', onUp);
     cv.addEventListener('pointercancel', onUp);
+    cv.addEventListener('pointerleave', onLeave);
     cv.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       cv.removeEventListener('pointerdown', onDown);
       cv.removeEventListener('pointermove', onMove);
       cv.removeEventListener('pointerup', onUp);
       cv.removeEventListener('pointercancel', onUp);
+      cv.removeEventListener('pointerleave', onLeave);
       cv.removeEventListener('wheel', onWheel);
     };
-  }, [touchPan, limits, setView, showHint, maybeRoads, request]);
+  }, [touchPan, limits, setView, showHint, maybeRoads, request, reHover]);
 
   const zoomBy = (f: number) => {
     const v = viewRef.current;
@@ -863,6 +961,27 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
   legend.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
   const stSel = sel?.kind === 'st' ? base.st.find((s) => s.n === sel.key) : null;
   const nTop = Math.min(numbered, markers.length);
+  // 마우스를 올린 것의 설명 (v0.24~): 누른 카드와 같은 것이면 띄우지 않는다
+  const tipHit = tip && !(sel && sel.kind === tip.kind && sel.key === tip.key) ? tip : null;
+  const tipSt = tipHit?.kind === 'st' ? base.st.find((s) => s.n === tipHit.key) : null;
+  const tipBody =
+    tipHit?.kind === 'cx' ? (tipOf ? tipOf(tipHit.key) : null) : tipSt ? <StationLines st={tipSt} lineNames={lineNames} /> : null;
+
+  // 설명 자리: 점 오른쪽(모자라면 왼쪽), 세로는 점에 맞추고 지도 안으로
+  useLayoutEffect(() => {
+    const el = tipElRef.current;
+    if (!el || !tipHit) return;
+    const { w, h } = sizeRef.current;
+    const tw = el.offsetWidth;
+    const th = el.offsetHeight;
+    const gap = tipHit.r + 8;
+    let x = tipHit.sx + gap;
+    if (x + tw > w - 6) x = tipHit.sx - gap - tw;
+    x = clamp(x, 6, Math.max(6, w - tw - 6));
+    const y = clamp(tipHit.sy - th / 2, 6, Math.max(6, h - th - 6));
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    el.style.visibility = 'visible';
+  });
 
   return (
     <div className={`mapwrap ${variant}${full ? ' full' : ''}`}>
@@ -903,6 +1022,11 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
             {hint}
           </div>
         )}
+        {tipHit && tipBody && (
+          <div className={`maptip${tipHit.kind === 'st' ? ' st' : ''}`} ref={tipElRef} aria-hidden="true">
+            {tipBody}
+          </div>
+        )}
         {sel && (
           <div className="mapcard" role="dialog" aria-label="누른 곳 설명">
             <button type="button" className="x" aria-label="설명 닫기" onClick={() => setSel(null)}>
@@ -911,17 +1035,7 @@ export function MapView({ meta, base, markers, numbered, focus, lineSel, gus, va
             {sel.kind === 'cx' ? (
               card(sel.key)
             ) : stSel ? (
-              <div className="stcard">
-                <b>{stSel.n}역</b>
-                <span className="xls">
-                  {[...new Set(stSel.m.map((m) => m.line))].map((id) => (
-                    <span key={id} className="xl">
-                      <i className="ldot" style={{ background: lineNames.get(id)?.color }} aria-hidden="true" />
-                      {lineNames.get(id)?.name ?? id}
-                    </span>
-                  ))}
-                </span>
-              </div>
+              <StationLines st={stSel} lineNames={lineNames} />
             ) : null}
           </div>
         )}
