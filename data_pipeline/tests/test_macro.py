@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from data_pipeline.macro import dim_labels, hike_periods, load_macro, window_means, yearly_macro
+from data_pipeline.macro import dim_labels, hike_periods, load_macro, rate_steps, window_means, yearly_macro
 from data_pipeline.metrics import hist_windows
 
 MCFG = {"dims": {"kospi": {"name": "주가 흐름"}, "base_rate": {"name": "금리 흐름", "step": 0.25}}}
@@ -87,3 +87,17 @@ def test_macro_corr_same_year_and_lag():
     assert out.at["kospi", "lag"] == pytest.approx(np.corrcoef([0.12, -0.03, 0.08, 0.03], [-0.1, 0.15, 0.01, 0.05])[0, 1])
     # 값이 모두 같으면 상관을 내지 않는다
     assert np.isnan(out.at["base_rate", "same"])
+
+
+def test_rate_steps_keep_first_month_and_changes_only():
+    m = pd.DataFrame({
+        "ym": ["2020-01", "2020-02", "2020-03", "2020-04", "2020-05", "2020-06"],
+        "base_rate": [1.25, 1.25, 0.75, None, 0.5, 0.5],
+    })
+    out = rate_steps(m)
+    assert out == {"last": "2020-06", "steps": [["2020-01", 1.25], ["2020-03", 0.75], ["2020-05", 0.5]]}
+
+
+def test_rate_steps_none_without_values():
+    m = pd.DataFrame({"ym": ["2020-01"], "base_rate": [None]})
+    assert rate_steps(m) is None

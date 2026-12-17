@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { loadDetail } from '../lib/data';
 import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, unitFlags, unitPyeong, won, ymLabel } from '../lib/format';
-import { monthSpan } from '../lib/market';
+import { monthSpan, ratePct, ratePeriod, rateSegs, rateSpanText } from '../lib/market';
 import { isSolo, priceOf, type Match } from '../lib/recommend';
 import { balanceOf, critName, critText, evidenceSetting, groupOf, PRICE_GROUP, signalOf, type CritSettings } from '../lib/score';
 import { naverHogaUrl, naverQuery } from '../lib/links';
@@ -134,6 +134,21 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
   const k1 = mode === 'y' ? lastYear : meta.last_q;
   // 기준금리 인상 기간 음영 (금리 자료가 있을 때, v0.16~)
   const hikes = (meta.macro?.hikes ?? []).map(([a, b]) => monthSpan(a, b, mode));
+  // 기준금리 띠 (가격 추이 아래, 같은 시간축, v0.26~). 두 번째 세로축으로 겹치지 않는다(PriceChart 머리말)
+  const rs = meta.macro?.base_steps ?? null;
+  const rateAt = (k: number) => (rs ? rateSpanText(ratePeriod(rs, k, mode)) : null);
+  const strip = rs
+    ? {
+        segs: rateSegs(rs, mode),
+        title: '기준금리 (한국은행, 연%)',
+        fmt: ratePct,
+        read: (k: number) => {
+          const t = rateAt(k);
+          return t ? `기준금리 ${t}` : null;
+        },
+        aria: `아래 띠는 한국은행 기준금리(월말 기준, ${ymLabel(rs.steps[0][0])}~${ymLabel(rs.last)})이고 지금 ${ratePct(rs.steps[rs.steps.length - 1][1])}입니다. 표로 보기에 기간별 기준금리가 있습니다.`,
+      }
+    : undefined;
   const idle =
     mode === 'y'
       ? `연도별 중위 거래가 · ${lastYear}년은 ${monthDay(meta.as_of)} 계약분까지`
@@ -298,12 +313,15 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                   idle={idle}
                   bands={hikes}
                   bandLabel="음영: 기준금리를 올리던 기간 (한국은행)"
+                  strip={strip}
                 />
                 <p className="note">
                   {det.peak
                     ? `점선은 전고점: 4개 분기(12개월) 이동 중위가의 최댓값(${qLabel(det.peak[0])}까지). ${hasNow ? '전고점 대비는 지금 기준 가격 ÷ 전고점 − 1입니다. ' : ''}`
                     : ''}
                   차트를 누르거나 끌면 그 기간 값이 위에 나옵니다. 해제·직거래 제외.
+                  {rs &&
+                    ` 아래 띠는 한국은행 기준금리(월말 기준, ${ymLabel(rs.last)}까지)이고 세로축은 0%부터입니다. 기간 안에 바뀌었으면 처음→끝 값으로 적습니다. 기준금리와 서울 아파트값의 관계는 약했고 원인과 결과로 읽을 수 없습니다(해마다 기록은 아래 “서울 전체와 금리·주가”).`}
                 </p>
                 <details className="tbl">
                   <summary>표로 보기</summary>
@@ -313,6 +331,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                         <th>{mode === 'q' ? '분기' : '연도'}</th>
                         <th>중위가</th>
                         <th>거래</th>
+                        {rs && <th>기준금리</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -321,6 +340,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                           <td>{periodLabel(p.k, mode)}</td>
                           <td>{won(p.v)}</td>
                           <td>{p.n}건</td>
+                          {rs && <td>{rateAt(p.k) ?? '–'}</td>}
                         </tr>
                       ))}
                     </tbody>

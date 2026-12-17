@@ -86,6 +86,19 @@ def hike_periods(monthly: pd.DataFrame) -> list[tuple[str, str]]:
     return out
 
 
+def rate_steps(monthly: pd.DataFrame, col: str = "base_rate") -> dict | None:
+    """기준금리가 바뀐 달과 값 (가격 추이 아래 기준금리 띠 차트, v0.26~).
+    {"last": 마지막 달, "steps": [[첫 달, 값], [바뀐 달, 바뀐 값], ...]}. 값이 없는 달은 건너뛴다(앞 값이 이어진 것으로 본다)."""
+    s = monthly.set_index("ym")[col].dropna().sort_index()
+    if s.empty:
+        return None
+    steps: list[list] = []
+    for ym, v in s.items():
+        if not steps or abs(float(v) - steps[-1][1]) > 1e-9:
+            steps.append([str(ym), round(float(v), 4)])
+    return {"last": str(s.index[-1]), "steps": steps}
+
+
 def dim_labels(yearly: pd.DataFrame, mcfg: dict) -> dict[str, pd.Series]:
     """점수 기준 검증 나눠 보기 이름표 {계열: (k → 'up'/'flat'/'down', 값이 없으면 None)}.
     k는 비교하는 두 창 중 뒤 창 번호(창 k+1 → 창 k)."""

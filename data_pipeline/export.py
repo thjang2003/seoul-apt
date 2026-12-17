@@ -25,7 +25,7 @@ from .basemap import Proj, points_obj
 from .commute import load_commute
 from .lines import line_files, lines_config, load_line_stations, usable_stations
 from .location import REF_DIR, load_location
-from .macro import COLS as MACRO_COLS, hike_periods, load_macro, macro_config, window_means, yearly_macro
+from .macro import COLS as MACRO_COLS, hike_periods, load_macro, macro_config, rate_steps, window_means, yearly_macro
 from .school_zone import load_school_zone
 from .settings import APP_DATA_DIR, load_config, now_kst, seoul_regions
 from .solo import ONE, is_solo, load_solo
@@ -463,7 +463,8 @@ def _market_meta(mk: dict, units: pd.DataFrame) -> dict:
 
 def _macro_meta(mk: dict, ref_meta: dict) -> dict | None:
     """금리·주가 (data/ref/macro_monthly.csv, scripts/collect_macro_v1.py). 없으면 None.
-    해마다 {k, 계열: [창 평균, 앞 창 대비 변화(코스피 비율, 금리 %p)]}, 기준금리를 올리던 기간 [[첫 인상 달, 마지막 인상 달]]."""
+    해마다 {k, 계열: [창 평균, 앞 창 대비 변화(코스피 비율, 금리 %p)]}, 기준금리를 올리던 기간 [[첫 인상 달, 마지막 인상 달]],
+    기준금리가 바뀐 달과 값 base_steps {last, steps: [[달, 값]]} (가격 추이 아래 띠 차트, v0.26~)."""
     monthly = load_macro()
     if monthly is None:
         return None
@@ -483,6 +484,7 @@ def _macro_meta(mk: dict, ref_meta: dict) -> dict | None:
         "dims": mcfg.get("dims", {}),
         "years": years,
         "hikes": [list(p) for p in hike_periods(monthly)] if monthly["base_rate"].notna().any() else [],
+        "base_steps": rate_steps(monthly),
     }
 
 

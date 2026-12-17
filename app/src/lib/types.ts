@@ -413,6 +413,14 @@ export interface MacroMeta {
   years: ({ k: number } & Partial<Record<MacroKey, [number | null, number | null]>>)[];
   /** 기준금리를 올리던 기간 [첫 인상 달, 마지막 인상 달] ("YYYY-MM") */
   hikes: [string, string][];
+  /** 기준금리가 바뀐 달과 값 (가격 추이 아래 띠 차트, v0.26~) */
+  base_steps?: RateSteps | null;
+}
+
+/** 기준금리가 바뀐 달과 값: steps [[첫 달, 값], [바뀐 달, 값], …], last 마지막 달 ("YYYY-MM") */
+export interface RateSteps {
+  last: string;
+  steps: [string, number][];
 }
 
 /** 조건 대비 가격: 같은 구 주변 단지(v0.20~ 같은 평형만) 시세를 이 단지 조건으로 고친 예상 가격과 지금 기준 가격 비교 */

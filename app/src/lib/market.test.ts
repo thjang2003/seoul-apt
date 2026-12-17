@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { macroCorr, macroRows, marketRows, monthSpan, pearson, phaseCounts, phaseStat, rateDir } from './market';
-import type { MacroMeta, MarketMeta } from './types';
+import { macroCorr, macroRows, marketRows, monthSpan, pearson, periodMonths, phaseCounts, phaseStat, rateDir, rateOn, ratePeriod, rateSegs, rateSpanText } from './market';
+import type { MacroMeta, MarketMeta, RateSteps } from './types';
 
 const mk: MarketMeta = {
   max_years: 4,
@@ -114,5 +114,56 @@ describe('rateDir·monthSpan', () => {
     expect(monthSpan('2022-01', '2022-12', 'y')).toEqual([2021.5, 2022.5]);
     // 분기 단위: 2022년 4월 시작 = 2분기 시작(2022×4 + 0.5), 6월 끝 = 2분기 끝(2022×4 + 1.5)
     expect(monthSpan('2022-04', '2022-06', 'q')).toEqual([2022 * 4 + 0.5, 2022 * 4 + 1.5]);
+  });
+});
+
+describe('기준금리 띠 차트 (v0.26)', () => {
+  const rs: RateSteps = { last: '2020-06', steps: [['2019-07', 1.5], ['2019-10', 1.25], ['2020-03', 0.75], ['2020-05', 0.5]] };
+
+  it('rateSegs: 바뀐 달 첫날부터 다음 바뀐 달 첫날까지, 마지막은 마지막 달 끝까지 (연 단위)', () => {
+    const segs = rateSegs(rs, 'y');
+    expect(segs.length).toBe(4);
+    // 2019-07 시작 = 2019 + (7 − 7)/12 = 2019, 2019-10 시작 = 2019 + 3/12
+    expect(segs[0][0]).toBeCloseTo(2019, 9);
+    expect(segs[0][1]).toBeCloseTo(2019.25, 9);
+    expect(segs[0][2]).toBe(1.5);
+    // 구간이 끊기지 않고 이어진다
+    for (let i = 1; i < segs.length; i++) expect(segs[i][0]).toBeCloseTo(segs[i - 1][1], 9);
+    // 마지막 구간은 2020-06 끝 = 2020-07 시작 = 2020 + 0/12
+    expect(segs[3][1]).toBeCloseTo(2020, 9);
+  });
+
+  it('rateSegs: 분기 단위도 monthSpan과 같은 자리', () => {
+    const segs = rateSegs(rs, 'q');
+    expect(segs[0][0]).toBeCloseTo(monthSpan('2019-07', '2019-07', 'q')[0], 9);
+    expect(segs[3][1]).toBeCloseTo(monthSpan('2020-06', '2020-06', 'q')[1], 9);
+  });
+
+  it('rateOn: 그 달에 적용된 값, 자료 밖은 null', () => {
+    expect(rateOn(rs, '2019-06')).toBeNull();
+    expect(rateOn(rs, '2019-07')).toBe(1.5);
+    expect(rateOn(rs, '2019-12')).toBe(1.25);
+    expect(rateOn(rs, '2020-04')).toBe(0.75);
+    expect(rateOn(rs, '2020-06')).toBe(0.5);
+    expect(rateOn(rs, '2020-07')).toBeNull();
+  });
+
+  it('periodMonths: 해와 분기(k = 연×4 + 0~3)', () => {
+    expect(periodMonths(2020, 'y')).toEqual(['2020-01', '2020-12']);
+    expect(periodMonths(2020 * 4 + 0, 'q')).toEqual(['2020-01', '2020-03']);
+    expect(periodMonths(2020 * 4 + 3, 'q')).toEqual(['2020-10', '2020-12']);
+  });
+
+  it('ratePeriod·rateSpanText: 기간 시작(앞 달 값) → 마지막 달, 자료 앞뒤는 자료가 있는 달까지', () => {
+    expect(rateSpanText(ratePeriod(rs, 2019 * 4 + 3, 'q'))).toBe('1.50→1.25%'); // 2019 4분기: 첫 달 10월에 내림 → 앞 달 9월 값에서 시작
+    expect(rateSpanText(ratePeriod(rs, 2020 * 4 + 0, 'q'))).toBe('1.25→0.75%');
+    expect(rateSpanText(ratePeriod(rs, 2020 * 4 + 1, 'q'))).toBe('0.75→0.50%'); // 4~6월, 6월이 마지막 달
+    expect(rateSpanText(ratePeriod(rs, 2019, 'y'))).toBe('1.50→1.25%'); // 7월부터 자료 (앞 달이 자료 앞이면 첫 자료 달 값)
+    expect(rateSpanText(ratePeriod(rs, 2019 * 4 + 2, 'q'))).toBe('1.50%'); // 3분기는 7월부터 그대로
+    expect(rateSpanText(ratePeriod(rs, 2020, 'y'))).toBe('1.25→0.50%'); // 6월까지 자료
+    expect(ratePeriod(rs, 2018, 'y')).toBeNull();
+    expect(ratePeriod(rs, 2021, 'y')).toBeNull();
+    expect(rateSpanText([3.25, 3.25])).toBe('3.25%');
+    expect(rateSpanText(null)).toBeNull();
   });
 });

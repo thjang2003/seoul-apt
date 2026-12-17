@@ -2,7 +2,7 @@
 // 흐름(많이 오른 해·보통·약했던 해)과, 단위의 같은 구 가운데 대비 차이를 맞춰 본다.
 // 상승기 탄력·약세기 방어력(목록 mu·mw)은 그 흐름의 해 차이의 평균이다(data_pipeline/market.py, docs/market.md).
 // 금리·주가(meta.macro)가 있으면 서울 변화와 같은 해·1년 전 금리·주가 변화의 상관도 낸다. 모두 과거 기록이며 예측이 아니다.
-import type { DetailUnit, MacroKey, MacroMeta, MarketMeta, Phase } from './types';
+import type { DetailUnit, MacroKey, MacroMeta, MarketMeta, Phase, RateSteps } from './types';
 
 export interface YearRow {
   k: number;
@@ -162,4 +162,70 @@ export function monthSpan(from: string, to: string, mode: 'y' | 'q'): [number, n
     return mode === 'y' ? y + (m - 7) / 12 : y * 4 + (m - 2.5) / 3;
   };
   return [pos(from, 0), pos(to, 1)];
+}
+
+// ── 가격 추이 아래 기준금리 띠 차트 (v0.26~). 2026-12-17 사용자 선택: 같은 차트에 두 번째 축으로 겹치지 않고, 같은 시간축의 얇은 띠로 따로 그린다.
+
+/** 띠 차트 구간 [시작, 끝, 값] (monthSpan과 같은 가로 단위). 한 값이 바뀐 달 첫날부터 다음에 바뀐 달 첫날까지, 마지막 값은 마지막 달 끝까지 */
+export function rateSegs(rs: RateSteps, mode: 'y' | 'q'): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  rs.steps.forEach(([ym, v], i) => {
+    const next = rs.steps[i + 1]?.[0];
+    const a = monthSpan(ym, ym, mode)[0];
+    const b = next ? monthSpan(next, next, mode)[0] : monthSpan(rs.last, rs.last, mode)[1];
+    if (b > a) out.push([a, b, v]);
+  });
+  return out;
+}
+
+/** 'YYYY-MM' 달의 기준금리 (자료 밖이면 null) */
+export function rateOn(rs: RateSteps, ym: string): number | null {
+  const first = rs.steps[0]?.[0];
+  if (!first || ym < first || ym > rs.last) return null;
+  let v: number | null = null;
+  for (const [s, x] of rs.steps) {
+    if (s > ym) break;
+    v = x;
+  }
+  return v;
+}
+
+/** 기간 k의 첫 달·마지막 달 (연 단위는 해, 분기 단위는 k = 연×4 + 분기(0~3)) */
+export function periodMonths(k: number, mode: 'y' | 'q'): [string, string] {
+  if (mode === 'y') return [`${k}-01`, `${k}-12`];
+  const y = Math.floor(k / 4);
+  const q = k - y * 4;
+  const mm = (m: number) => String(m).padStart(2, '0');
+  return [`${y}-${mm(q * 3 + 1)}`, `${y}-${mm(q * 3 + 3)}`];
+}
+
+/** 'YYYY-MM' 앞 달 */
+const prevMonth = (ym: string) => {
+  const y = Number(ym.slice(0, 4));
+  const m = Number(ym.slice(5, 7));
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+};
+
+/**
+ * 기간 k의 기준금리 [기간이 시작할 때 값, 기간 마지막 달 값]. 월별 자료는 달마다 한 값이라, 기간 첫 달에 바뀐 것도 보이도록 시작 값은 앞 달 값으로 본다.
+ * 기간이 자료 앞뒤로 걸치면 자료가 있는 달까지만 보고, 기간 전체가 자료 밖이면 null
+ */
+export function ratePeriod(rs: RateSteps, k: number, mode: 'y' | 'q'): [number, number] | null {
+  const first = rs.steps[0]?.[0];
+  if (!first) return null;
+  const [a, b] = periodMonths(k, mode);
+  if (b < first || a > rs.last) return null;
+  const before = prevMonth(a);
+  const va = before >= first ? rateOn(rs, before) : rateOn(rs, a < first ? first : a);
+  const vb = rateOn(rs, b > rs.last ? rs.last : b);
+  return va == null || vb == null ? null : [va, vb];
+}
+
+/** 금리 표기 "3.25%" (소수 둘째 자리) */
+export const ratePct = (v: number) => `${v.toFixed(2)}%`;
+
+/** 기간 안 기준금리: 그대로면 "3.25%", 바뀌었으면 "2.50→3.25%" (기간 시작 → 마지막 달) */
+export function rateSpanText(r: [number, number] | null): string | null {
+  if (!r) return null;
+  return Math.abs(r[0] - r[1]) < 1e-9 ? ratePct(r[1]) : `${r[0].toFixed(2)}→${ratePct(r[1])}`;
 }
