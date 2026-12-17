@@ -2,6 +2,7 @@
 // 없던 고점·저점을 만들지 않음), 자료가 없던 기간은 앞뒤 값을 옅은 선으로 이어 끊기지 않게 한다(v0.14).
 // 누르거나 끌면(키보드는 ←/→) 그 기간의 값이 차트 위 한 줄에 나온다.
 // 같은 차트로 구 대비 상대 위치·비교 단지와의 가격 비율도 그린다(fmt·refs·read로 표기만 바꾼다).
+// 바탕 음영(bands)으로 기간을 표시할 수 있다(가격 추이의 기준금리 인상 기간, v0.16~).
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { splitPaths } from '../lib/curve';
 import { eok, qLabel, won } from '../lib/format';
@@ -37,11 +38,15 @@ interface Props {
   refKey?: boolean;
   /** 옅은 선(자료가 없던 기간을 이은 구간) 설명 (기본: 거래가 없던 분기·해) */
   gapLabel?: string;
+  /** 바탕 음영 기간 [시작, 끝] (k와 같은 단위, 예: 기준금리 인상 기간, v0.16~) */
+  bands?: [number, number][];
+  /** 음영 설명 (범례) */
+  bandLabel?: string;
 }
 
 export const periodLabel = (k: number, mode: 'q' | 'y') => (mode === 'q' ? qLabel(k) : `${k}년`);
 
-export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read, aria, refKey = false, gapLabel }: Props) {
+export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read, aria, refKey = false, gapLabel, bands = [], bandLabel }: Props) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hi, setHi] = useState<number | null>(null);
   if (!pts.length) return <p className="note">표시할 거래가 없습니다.</p>;
@@ -107,6 +112,11 @@ export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read
     } else if (e.key === 'Escape') setHi(null);
   };
 
+  // 그리는 범위 안의 음영만 (양 끝은 그림 칸에서 자른다)
+  const shown = bands
+    .map(([a, b]) => [Math.max(m.l, x(a)), Math.min(m.l + iw, x(b))] as const)
+    .filter(([a, b]) => b - a > 0.5);
+
   const lastLabelX = x(last.k);
   const lastLabelY = Math.max(m.t - 6, y(last.v) - 12);
 
@@ -141,6 +151,9 @@ export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read
           onKeyDown={onKey}
           onBlur={() => setHi(null)}
         >
+          {shown.map(([a, b]) => (
+            <rect key={a} className="hike" x={a} y={m.t} width={b - a} height={ih} />
+          ))}
           <g className="grid">
             {rng.ticks.map((t) => (
               <line key={t} x1={m.l} x2={w - m.r} y1={y(t)} y2={y(t)} />
@@ -185,7 +198,7 @@ export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read
           )}
         </svg>
       )}
-      {keys.length > 0 && (
+      {(keys.length > 0 || (shown.length > 0 && bandLabel)) && (
         <p className="refkey">
           {keys.map((r) => (
             <span key={r.label}>
@@ -195,6 +208,14 @@ export function PriceChart({ pts, mode, k0, k1, refs = [], idle, fmt = eok, read
               {r.label}
             </span>
           ))}
+          {shown.length > 0 && bandLabel && (
+            <span>
+              <svg width="18" height="12" aria-hidden="true">
+                <rect className="hike" x="1" y="1" width="16" height="10" />
+              </svg>
+              {bandLabel}
+            </span>
+          )}
         </p>
       )}
     </div>

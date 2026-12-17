@@ -193,8 +193,17 @@ export interface BucketResult {
   jpos: number[];
   /** 점수에 쓰는 값: 함께 고려한 값을 시점 사이 흔들림만큼 0 쪽으로 줄인 값 */
   used: (number | null)[];
-  /** 정부 계열별 (config/regimes.yaml camps) */
+  /** 정부 계열별 (config/regimes.yaml camps, v0.15. v0.16부터는 byd.gov) */
   byg?: Record<string, BucketGroupStat>;
+  /** 나눠 보기별 (v0.16~): {나눠 보기 키(gov 정부 계열 / market 서울 시장 흐름 / kospi 주가 흐름 / base_rate 금리 흐름): {묶음: 값}} */
+  byd?: Record<string, Record<string, BucketGroupStat>>;
+}
+
+/** 점수 기준 검증 나눠 보기 하나 (v0.16~): 이름, 묶음 이름, 기준 시점(dates)마다 묶음 */
+export interface BacktestDim {
+  name: string;
+  labels: Record<string, string>;
+  by_date: (string | null)[];
 }
 
 export interface Regimes {
@@ -210,10 +219,21 @@ export interface Backtest {
   dates: string[];
   signals: Record<
     string,
-    { name: string; desc: string; h1?: BacktestStat & { camps?: Record<string, [number | null, number, number]> }; h2?: BacktestStat }
+    {
+      name: string;
+      desc: string;
+      h1?: BacktestStat & {
+        camps?: Record<string, [number | null, number, number]>;
+        /** 나눠 보기별 [ρ 평균, +시점, 시점 수] (v0.16~) */
+        dims?: Record<string, Record<string, [number, number, number]>>;
+      };
+      h2?: BacktestStat;
+    }
   >;
   buckets?: Record<string, BucketResult>;
   regimes?: Regimes;
+  /** 나눠 보기 정의 (v0.16~) */
+  dims?: Record<string, BacktestDim>;
 }
 
 export interface Source {
@@ -255,6 +275,44 @@ export interface Meta {
   now_price?: NowBasis | null;
   /** 조건 대비 가격 방법·정확도 (v0.15~, config/value.yaml, docs/value.md) */
   value?: ValueMeta;
+  /** 서울 시장 흐름과 시장 흐름별 과거 기록 기준 (v0.16~, config/market.yaml) */
+  market?: MarketMeta;
+  /** 금리·주가 (v0.16~, 한국은행 ECOS 자료를 받았을 때만) */
+  macro?: MacroMeta;
+}
+
+export type Phase = 'up' | 'mid' | 'down';
+
+/** 서울 시장 흐름: 창 k(최근 12개월 창을 k년 앞으로 옮긴 창)의 앞 창 대비 서울 같은 단지 기준 변화로 나눈다 */
+export interface MarketMeta {
+  max_years: number;
+  min_units: number;
+  /** 해마다 차이를 ±clip에서 자른다 */
+  clip: number;
+  /** 상승기 탄력·약세기 방어력을 낼 최소 해 수 */
+  min_years: number;
+  phase: { strong: number; weak: number; labels: Record<Phase, string> };
+  /** [k, 창 시작일, 창 끝일, 서울 같은 단지 기준 변화, 비교 단위 수, 흐름] (k 오름차순 = 최근부터) */
+  years: [number, string, string, number | null, number, Phase | null][];
+  /** 구별 [k, 같은 단지 기준 변화(단위가 적으면 null), 비교 단위 수] */
+  gu: Record<string, [number, number | null, number][]>;
+  coverage: { units: number; mu: number; mw: number };
+}
+
+/** 금리·주가 계열 키 */
+export type MacroKey = 'base_rate' | 'mortgage_rate' | 'ktb3' | 'kospi';
+
+/** 금리·주가: 창 k 평균과 앞 창 대비 변화(코스피는 비율, 금리는 %p) */
+export interface MacroMeta {
+  source: string | null;
+  fetched_at: string | null;
+  series: Partial<Record<MacroKey, { name: string; unit: string; table: string; stat: string; item: string; first: string | null; last: string | null; months: number }>>;
+  min_months: number;
+  /** 나눠 보기 이름·묶음 (config/macro.yaml dims) */
+  dims?: Record<string, { name: string; labels: Record<string, string>; step?: number }>;
+  years: ({ k: number } & Partial<Record<MacroKey, [number | null, number | null]>>)[];
+  /** 기준금리를 올리던 기간 [첫 인상 달, 마지막 인상 달] ("YYYY-MM") */
+  hikes: [string, string][];
 }
 
 /** 조건 대비 가격: 같은 구 주변 단지 시세를 이 단지 조건으로 고친 예상 가격과 지금 기준 가격 비교 */
@@ -376,6 +434,9 @@ export interface ListUnit {
   /** 조건 대비 가격: 지금 기준 가격 ÷ 예상 가격 − 1, 예상 가격(만원, 기준 면적) (v0.15~) */
   vr?: number | null;
   ve?: number | null;
+  /** 상승기 탄력·약세기 방어력: 서울이 많이 오른 해·약했던 해에 같은 구 가운데보다 더 오른 정도의 평균 (v0.16~) */
+  mu?: number | null;
+  mw?: number | null;
 }
 
 /** 앱 안에서 쓰는 단위: 목록 파일의 구 코드와 이름을 붙인다 */
@@ -427,6 +488,8 @@ export interface DetailUnit {
   /** 조건 대비 가격의 주변 비교 단위 [단지, 면적 그룹, 거리 m, ㎡당 지금 기준, 조건 보정 배수, 몫]과 구 평균 몫 (v0.15~) */
   vc?: [string, string, number, number | null, number | null, number | null][];
   vp?: number | null;
+  /** 해마다 [k, 이 단위 변화(창 k+1 → 창 k), 같은 구 가운데 대비 차이(±clip에서 자름, 구 값이 없으면 null)] (v0.16~) */
+  mh?: [number, number | null, number | null][];
 }
 
 /** 공동주택 단지 정보 (국토교통부 공동주택관리정보시스템, 관리사무소가 입력한 값 포함) */

@@ -8,11 +8,13 @@ import {
   loanLimits,
   maxAffordableWithLoan,
   monthlyPayment,
+  paymentCases,
+  rateSteps,
   stressAdd,
   termYears,
   type LoanInput,
 } from './loan';
-import { affordabilityWithLoan } from './recommend';
+import { affordabilityWithLoan, rateCases } from './recommend';
 import type { Costs, LoanConfig } from './types';
 
 // config/loan.yaml(2026-12-15 확인)과 같은 값. 설정이 바뀌면 아래 기대값도 다시 확인해야 하므로
@@ -182,5 +184,41 @@ describe('연소득으로 계산한 매수 가능 최대 가격', () => {
     expect(a.budget).toBe(160000);
     expect(a.need as number).toBeCloseTo(totalNeed(150000, 85, COSTS) - 100000, 6);
     expect(a.need as number).toBeLessThanOrEqual(a.loan?.loan as number);
+  });
+});
+
+describe('금리가 1%p 바뀌면 (v0.16)', () => {
+  it('금리 단계: −1·0·+1%p, 0 이하는 뺀다', () => {
+    expect(rateSteps(4.98)).toEqual([
+      { d: -1, rate: 3.98 },
+      { d: 0, rate: 4.98 },
+      { d: 1, rate: 5.98 },
+    ]);
+    expect(rateSteps(0.8).map((x) => x.d)).toEqual([0, 1]);
+  });
+  it('직접 넣은 대출: 금리가 오르면 월 상환액이 늘고, 지금 금리는 monthlyPayment와 같다', () => {
+    const c = paymentCases(40000, 4.98, 30);
+    expect(c.map((x) => x.d)).toEqual([-1, 0, 1]);
+    expect(c[1].monthly).toBeCloseTo(monthlyPayment(40000, 4.98, 30), 9);
+    expect(c[0].monthly).toBeLessThan(c[1].monthly);
+    expect(c[2].monthly).toBeGreaterThan(c[1].monthly);
+  });
+  it('DSR이 한도를 정하면 금리가 오를수록 한도·매수 가능 가격이 줄고, 지금 금리 줄은 affordabilityWithLoan과 같다', () => {
+    const inp: LoanInput = { ...base, income: 3000, rate: 4.98 };
+    const cs = rateCases(30000, inp, LOAN, COSTS);
+    const now = affordabilityWithLoan(30000, inp, LOAN, COSTS);
+    expect(cs[1].small).toBe(now.small);
+    expect(cs[1].loan).toBeCloseTo(now.loan?.loan as number, 6);
+    expect(cs[1].bind).toBe('dsr');
+    expect(cs[0].loan).toBeGreaterThan(cs[1].loan);
+    expect(cs[2].loan).toBeLessThan(cs[1].loan);
+    expect(cs[2].small as number).toBeLessThan(cs[1].small as number);
+    expect(cs[1].monthly).toBeCloseTo(monthlyPayment(cs[1].need, 4.98, 30), 6);
+  });
+  it('LTV·구간 한도가 정하면 금리가 바뀌어도 한도는 같고 월 상환액만 바뀐다', () => {
+    const cs = rateCases(100000, rich, LOAN, COSTS);
+    expect(new Set(cs.map((c) => Math.round(c.loan))).size).toBe(1);
+    expect(new Set(cs.map((c) => c.small)).size).toBe(1);
+    expect(cs[0].monthly).toBeLessThan(cs[2].monthly);
   });
 });

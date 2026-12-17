@@ -1,17 +1,18 @@
 // 시작 화면: 찾기 방식(가격대로 찾기 / 내 조건으로 찾기), 가격대·예산·대출 입력, 그 결과(가격 표시와 분포 눈금자),
 // 그 아래 평형·지역·필터. (v0.12: 입력을 결과 위로 옮김 — 넣은 값에 맞춰 아래에 결과가 나오게)
 // 내 조건으로 찾기는 대출 금액을 직접 넣거나, 연소득으로 LTV·집값 구간 한도·DSR 중 가장 작은 값을 계산한다.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { eok, groupPyeong, groupRange, pct, rangeText, won } from '../lib/format';
 import { termYears } from '../lib/loan';
-import type { Afford, Match, Mode } from '../lib/recommend';
+import { rateCases, type Afford, type Match, type Mode } from '../lib/recommend';
 import type { Inputs, LoanMode } from '../lib/storage';
 import type { PriceRange } from '../lib/rangeDrag';
 import type { Meta, RateType, Unit } from '../lib/types';
 import { BudgetScale } from './BudgetScale';
 import { CostList } from './CostList';
 import { LoanList } from './LoanList';
+import { RateCasesDirect, RateCasesIncome } from './RateCases';
 import { Seg } from './Seg';
 
 interface Props {
@@ -200,6 +201,14 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
   const rateNow = inp.rate ?? lc?.rate.default ?? 0;
   const rtypes: [RateType, string][] = lc ? lc.dsr.stress.types.map((x) => [x.key, x.label]) : [];
   const rtypeNow = lc?.dsr.stress.types.find((x) => x.key === inp.rtype) ?? lc?.dsr.stress.types[0];
+  // 금리가 1%p 바뀌면 (v0.16~): 연소득으로 계산할 때 같은 조건에서 금리만 바꿔 매수 가능 가격·한도·월 상환액
+  const rcases = useMemo(
+    () =>
+      loanOn && lc
+        ? rateCases(inp.cash, { income: inp.income, debt: inp.debt, rate: rateNow, rtype: inp.rtype, years: inp.years, first: inp.first }, lc, costs)
+        : [],
+    [loanOn, lc, costs, inp.cash, inp.income, inp.debt, rateNow, inp.rtype, inp.years, inp.first],
+  );
   // 눈금자를 끄는 동안의 가격대(손을 떼면 inp에 저장된다). 판독부 숫자만 바로 따라간다
   const [draft, setDraft] = useState<PriceRange | null>(null);
   const [pmin, pmax] = draft ?? [inp.pmin, inp.pmax];
@@ -401,6 +410,27 @@ export function Home({ meta, inp, update, sample, afford, units, matches, pendin
           />
           {b && <CostList b={b} />}
           {loanOn && lc && afford.loan && <LoanList l={afford.loan} need={afford.need ?? 0} cfg={lc} rate={rateNow} income={inp.income} debt={inp.debt} />}
+          {loanOn && lc && afford.small != null && rtypeNow && (
+            <RateCasesIncome
+              cases={rcases}
+              stress={lc.dsr.stress.rate * rtypeNow.ratio}
+              years={termYears(inp.years, lc)}
+              repayment={lc.dsr.repayment}
+            />
+          )}
+          {!price && !loanOn && lc && (
+            <RateCasesDirect
+              loan={inp.loan}
+              rate={rateNow}
+              years={termYears(inp.years, lc)}
+              repayment={lc.dsr.repayment}
+              rateNote={
+                inp.rate != null
+                  ? `"연소득으로 계산"에 넣은 ${inp.rate}%를 기준으로 했습니다`
+                  : `기본값 ${lc.rate.default}%(${lc.rate.basis})를 기준으로 했습니다`
+              }
+            />
+          )}
           <p className="note assume">
             {costs.assumption} 가정 · 85㎡ 초과는 농어촌특별세 0.2%가 더 붙습니다 · 세율·요율 확인일 {costs.checked_at}
           </p>

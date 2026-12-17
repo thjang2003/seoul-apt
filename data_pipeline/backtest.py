@@ -27,6 +27,7 @@ from .metrics import (
     UNIT, apply_filters, complex_info, hist_windows, jeonse_history, quarter_index, relative_position,
     rolling_peak, same_complex_index, short_changes, window_table, _avg_years,
 )
+from .market import sensitivity
 from .now_price import month_effects, now_config, now_prices
 from .value import build_input, condition_value
 
@@ -51,6 +52,9 @@ SIGNALS: dict[str, tuple[str, str]] = {
     "cm": ("업무지구 접근성", "강남·여의도·종각/광화문(+판교 0.5) 대중교통 가까움의 합. 지금 노선을 과거 시점에도 쓴다(v0.10~)"),
     "vr": ("조건 대비 가격", "T 기준 지금 기준 ㎡당 가격 ÷ 같은 구 주변 단지를 이 단지 조건으로 고친 예상 ㎡당 가격 − 1 (로그). "
                          "조건은 지금 값을 과거 시점에도 쓴다(v0.15~)"),
+    "mu": ("상승기 탄력", "T까지 서울이 많이 오른 해(같은 단지 기준 1년 +5% 이상)에 같은 구 가운데보다 더 오른 정도의 평균 "
+                       "(그런 해 3개 이상, v0.16~)"),
+    "mw": ("약세기 방어력", "T까지 서울이 약했던 해(+2% 미만)에 같은 구 가운데보다 더 오른 정도의 평균 (그런 해 3개 이상, v0.16~)"),
 }
 
 
@@ -64,12 +68,14 @@ def _shift(w: pd.DataFrame, offset: int) -> pd.DataFrame:
 def signals_at(
     offset: int, as_of: pd.Timestamp, unit_w: pd.DataFrame, gu_w: pd.DataFrame, j_unit: pd.DataFrame,
     trades_f: pd.DataFrame, info: pd.DataFrame, cfg: dict,
-    value_static: pd.DataFrame | None = None, vcfg: dict | None = None,
+    value_static: pd.DataFrame | None = None, vcfg: dict | None = None, market: dict | None = None,
 ) -> pd.DataFrame:
     """기준 시점 T = as_of − offset년에 T까지의 자료로 계산한 기준값 (단위별 한 행).
 
     value_static(value.static_table)과 vcfg가 있으면 T 기준 조건 대비 가격(vr)도 계산한다: T까지 거래로 낸 지금 기준 가격이
     있는 모든 단위(거래 1건 단위 포함)를 비교 대상으로 쓴다(앱과 같은 방법).
+    market(market.market_facts의 unit·phase와 min_years)이 있으면 T까지 끝난 해(창 번호 ≥ offset)만으로
+    상승기 탄력(mu)·약세기 방어력(mw)을 계산한다(v0.16~). 해마다 서울·구 변화와 시장 흐름은 그해 자료만으로 정해지므로 T 뒤 자료를 보지 않는다.
     """
     smp, hcfg = cfg["sample"], cfg.get("history", {})
     min_n = int(smp["min_cagr_n"])
@@ -106,6 +112,10 @@ def signals_at(
         vin = build_input(now_u[["now_ppm"]].astype("float64").dropna(), n12, info, value_static)
         vout, _, _ = condition_value(vin, t.year, vcfg)
         out = out.join(vout["vr"])
+    if market is not None and not market["unit"].empty:
+        ks = range(offset, int(market["unit"]["k"].max()) + 1)
+        sens = sensitivity(market["unit"], market["phase"], int(market["min_years"]), ks=ks)
+        out = out.join(sens[["mu", "mw"]])
     out = out.reset_index()
     out["built"] = out["apt_id"].map(info["built"])
     # 준공 전 거래(건축년도가 기준 연도보다 늦은 12개 단지 304건)는 신축(0년)으로 둔다 (value.py와 같은 처리)
@@ -191,6 +201,24 @@ def summarize(res: pd.DataFrame, camp_of: dict | None = None) -> pd.DataFrame:
     return out
 
 
+def by_dims(res: pd.DataFrame, dims: dict[str, dict]) -> pd.DataFrame:
+    """나눠 보기(v0.16~): {묶음 이름: {기준 시점: 묶음 값}}마다 기준·기간·묶음 값별 상관 평균·양(+)인 시점 수·시점 수.
+
+    반환: [dim, group, signal, h, rho_mean, rho_pos, dates]. 묶음 값이 없는 시점(None)은 뺀다.
+    """
+    rows = []
+    for dim, by in dims.items():
+        lab = res["t"].map(lambda t: by.get(pd.Timestamp(t)))
+        d = res.assign(group=lab).dropna(subset=["group"])
+        if d.empty:
+            continue
+        g = d.groupby(["group", "signal", "h"])["rho"]
+        agg = pd.DataFrame({"rho_mean": g.mean(), "rho_pos": g.apply(lambda x: int((x > 0).sum())), "dates": g.size()}).reset_index()
+        rows.append(agg.assign(dim=dim))
+    cols = ["dim", "group", "signal", "h", "rho_mean", "rho_pos", "dates"]
+    return pd.concat(rows, ignore_index=True)[cols] if rows else pd.DataFrame(columns=cols)
+
+
 def robustness(panel: pd.DataFrame, signals: list[str], h: int = 1) -> dict[str, pd.DataFrame]:
     """표본을 바꿔도 방향이 같은지: 거래 많은 단위만, 하락기 한 시점 제외, 신축 제외."""
     worst = panel.groupby("t")[f"f{h}"].median().idxmin()  # 서울 이후 변화가 가장 나빴던 시점 (2021-12 → 2022~2023 하락)
@@ -236,11 +264,13 @@ def _verdict(r, camps: list[str] | None = None) -> str:
 def run(
     trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Timestamp, cfg: dict, offsets: list[int], horizons: list[int],
     static: pd.DataFrame | None = None, value_static: pd.DataFrame | None = None, vcfg: dict | None = None,
+    market: dict | None = None,
 ):
     """백테스트 전체. 반환: (panel 단위×시점 표, 시점별 결과, 요약).
 
     static: 시점에 따라 바뀌지 않는 단지 특성 [apt_id, 기준 열...] (예: 세대수 hh). 지금 값을 모든 시점에 붙인다.
     value_static·vcfg: 있으면 시점마다 조건 대비 가격(vr)을 계산한다 (signals_at).
+    market: 있으면 시점마다 상승기 탄력·약세기 방어력을 계산한다 (signals_at, v0.16~).
     """
     trades_f = apply_filters(trades, cfg)
     hcfg = cfg.get("history", {})
@@ -252,7 +282,7 @@ def run(
     min_n = int(cfg["sample"]["min_cagr_n"])
     parts = []
     for off in offsets:
-        sig = signals_at(off, as_of, unit_w, gu_w, j_unit, trades_f, info, cfg, value_static, vcfg)
+        sig = signals_at(off, as_of, unit_w, gu_w, j_unit, trades_f, info, cfg, value_static, vcfg, market)
         fwd = forward_changes(unit_w, off, horizons, min_n)
         parts.append(sig.merge(fwd.reset_index(), on=UNIT, how="inner"))
     panel = pd.concat(parts, ignore_index=True)

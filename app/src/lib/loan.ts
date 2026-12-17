@@ -143,3 +143,15 @@ export function maxAffordableWithLoan(
   }
   return best;
 }
+
+/** 금리를 바꿔 볼 폭(%p): 지금 금리 −1%p·지금·+1%p로 계산한다 (v0.16~, 금리 전망이 아니라 계산 예시) */
+export const RATE_STEP = 1;
+
+/** 지금 금리에서 −step·0·+step %p (0 이하는 뺀다, 소수 둘째 자리로 맞춤) */
+export const rateSteps = (rate: number, step = RATE_STEP): { rate: number; d: number }[] =>
+  [-step, 0, step].map((d) => ({ d, rate: Math.round((rate + d) * 100) / 100 })).filter((x) => x.rate > 0);
+
+/** 대출 금액을 정해 두고 금리만 바꿔 본 월 상환액 (원리금균등) */
+export function paymentCases(principal: number, rate: number, years: number, step = RATE_STEP): { rate: number; d: number; monthly: number }[] {
+  return rateSteps(rate, step).map((x) => ({ ...x, monthly: monthlyPayment(principal, x.rate, years) }));
+}

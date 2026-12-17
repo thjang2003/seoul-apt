@@ -20,6 +20,7 @@ import pandas as pd
 
 from .commute import load_commute
 from .location import REF_DIR, load_location
+from .macro import COLS as MACRO_COLS, hike_periods, load_macro, macro_config, window_means, yearly_macro
 from .school_zone import load_school_zone
 from .settings import APP_DATA_DIR, load_config, now_kst, seoul_regions
 from .value import UNIT, accuracy, build_input, condition_value, effects, label_shares, static_table, value_config
@@ -218,6 +219,13 @@ def export_all(
         lambda r: [_f(r[0], 2), _i(r[1]), _i(r[2]), _i(r[3]), _i(r[4]), _f(r[5], 4)],
     )
 
+    # 시장 흐름별 과거 기록 (v0.16~): 해마다 [k, 이 단위 변화, 같은 구 가운데 대비 차이(±clip에서 자름)] (k 오름차순)
+    mk = res.get("market")
+    mh = {} if not mk or mk["unit"].empty else collect(
+        mk["unit"].sort_values(["apt_id", "area_group", "k"]), ["k", "ch", "x"],
+        lambda r: [int(r[0]), _f(r[1], 3), _f(r[2], 3)],
+    )
+
     unit_counts: dict[str, int] = {}
     for region in regions:
         code = region["code"]
@@ -254,6 +262,8 @@ def export_all(
                 "hh": _i(c.get("hh")) if c is not None else None,
                 # 조건 대비 가격(지금 기준 ÷ 예상 − 1)과 예상 가격(만원, 기준 면적) (v0.15~)
                 "vr": _f(math.expm1(vv["vr"]), 3) if vv else None,
+                # 상승기 탄력·약세기 방어력: 서울이 많이 오른 해·약했던 해에 같은 구 가운데보다 더 오른 정도의 평균 (v0.16~)
+                "mu": _f(r.get("mu"), 3), "mw": _f(r.get("mw"), 3),
                 "ve": _i(vv["exp_ppm"] * r["ref_area"]) if vv and pd.notna(r.get("ref_area")) else None,
                 # 가까운 역 이름·직선거리(m)·역과 높이 차(m, 단지 − 역) (v0.9~)
                 **_loc_list(loc_rows.get(r["apt_id"]), sz_rows.get(r["apt_id"]) if sz_rows else None,
@@ -267,6 +277,7 @@ def export_all(
                 "jn": _i(r.get("jn")), "jt": jt.get(key, []), "jy": jy.get(key, []),
                 "q": q.get(key, []), "y": y.get(key, []), "tr": trades.get(key, []),
                 "nt": nt.get(key, []),
+                "mh": mh.get(key, []),
                 # 조건 대비 가격의 비교 단위 [단지, 면적 그룹, 거리 m, ㎡당 지금 기준, 조건 보정 배수, 몫]과 구 평균 몫
                 "vc": [[a, g, dm, _f(pp, 1), _f(fa, 3), _f(sh, 3)]
                        for a, g, dm, pp, fa, sh in vcomps.get((r["apt_id"], str(r["area_group"])), [])],
@@ -337,8 +348,64 @@ def export_all(
             "effects": effects(vfit, vcfg, int(pd.Timestamp(res["as_of"]).year)),
             "units": vfit["units"], "dongs": vfit["dongs"],
         }
+    if mk:
+        meta["market"] = _market_meta(mk, units)
+        macro = _macro_meta(mk, ref_meta)
+        if macro:
+            meta["macro"] = macro
     sizes["meta.json"] = _dump(out_dir / "meta.json", meta)
     return sizes
+
+
+def _market_meta(mk: dict, units: pd.DataFrame) -> dict:
+    """서울 시장 흐름: 기준값, 해마다 [k, 창 시작, 창 끝, 서울 같은 단지 기준 변화, 단위 수, 흐름], 구별 [k, 변화, 단위 수]."""
+    from .market import market_config
+
+    mcfg = market_config()
+    wins = dict(mk["windows"])
+    ph = mk["phase"]
+    years = []
+    for r in mk["seoul"].sort_values("k").itertuples(index=False):
+        if r.k in wins:
+            # 소수 다섯째 자리까지: 넷째 자리에서 자르면 −0.45%처럼 반올림 경계 값이 문서(−0.5%)와 앱(−0.4%)에서 달라진다
+            years.append([int(r.k), *_window_dates(wins[r.k]), _f(r.ch, 5), int(r.units), ph.get(r.k)])
+    gu = {}
+    for code, g in mk["gu"].groupby("sgg_cd", observed=True):
+        gu[str(code)] = [[int(r.k), _f(r.ch, 5), int(r.units)] for r in g.sort_values("k").itertuples(index=False)]
+    return {
+        **{k: mcfg[k] for k in ("max_years", "min_units", "clip", "min_years")},
+        "phase": mcfg["phase"],
+        "years": years,
+        "gu": gu,
+        # 목록 단위 중 상승기 탄력·약세기 방어력이 있는 단위 수
+        "coverage": {"units": int(len(units)), "mu": int(units["mu"].notna().sum()) if "mu" in units else 0,
+                     "mw": int(units["mw"].notna().sum()) if "mw" in units else 0},
+    }
+
+
+def _macro_meta(mk: dict, ref_meta: dict) -> dict | None:
+    """금리·주가 (data/ref/macro_monthly.csv, scripts/collect_macro_v1.py). 없으면 None.
+    해마다 {k, 계열: [창 평균, 앞 창 대비 변화(코스피 비율, 금리 %p)]}, 기준금리를 올리던 기간 [[첫 인상 달, 마지막 인상 달]]."""
+    monthly = load_macro()
+    if monthly is None:
+        return None
+    mcfg = macro_config()
+    ym = yearly_macro(window_means(monthly, mk["windows"], int(mcfg["window"]["min_months"])))
+    years = []
+    for r in ym.sort_values("k").to_dict("records"):
+        row = {"k": int(r["k"])}
+        for c in MACRO_COLS:
+            row[c] = [_f(r[c], 4 if c != "kospi" else 2), _f(r[f"{c}_ch"], 4)]
+        years.append(row)
+    info = ref_meta.get("macro", {})
+    return {
+        "source": info.get("source"), "fetched_at": info.get("fetched_at"),
+        "series": info.get("series", {}),
+        "min_months": int(mcfg["window"]["min_months"]),
+        "dims": mcfg.get("dims", {}),
+        "years": years,
+        "hikes": [list(p) for p in hike_periods(monthly)] if monthly["base_rate"].notna().any() else [],
+    }
 
 
 # 기준이 쓰는 자료: 자료 표가 없거나 값이 하나도 없으면 그 기준은 meta.score에서 뺀다(앱에 보이지 않음)
@@ -349,6 +416,7 @@ Q5_SIGNALS = {
     "c1": lambda d: d["ch1"], "c2": lambda d: d["ch2"], "c3": lambda d: d["ch3"],
     "rg": lambda d: d["rel_now"] / d["rel_avg5"] - 1, "jg": lambda d: d["jr"] - d["jr_avg5"],
     "dd": lambda d: d["dd"], "jr": lambda d: d["jr"],
+    "mu": lambda d: d["mu"], "mw": lambda d: d["mw"],
 }
 
 

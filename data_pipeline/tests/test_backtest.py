@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from data_pipeline.backtest import evaluate, forward_changes, run, signals_at, summarize
+from data_pipeline.backtest import by_dims, evaluate, forward_changes, run, signals_at, summarize
 from data_pipeline.metrics import UNIT, apply_filters, complex_info, hist_windows, window_table
 from data_pipeline.tests.test_metrics import AS_OF, CFG, _in_window, frame, trade
 
@@ -94,3 +94,39 @@ def test_verdict_share_and_camps():
     res2 = res.copy()
     res2.loc[5, "rho"] = -0.05
     assert summarize(res2).iloc[0]["verdict"] == "일정하지 않음"
+
+
+def test_by_dims_groups_dates():
+    ts = [pd.Timestamp(f"{y}-12-14") for y in (2010, 2011, 2012, 2013)]
+    res = pd.DataFrame({"signal": "s", "h": 1, "t": ts, "n": 100, "rho": [0.1, -0.2, 0.3, 0.05], "spread": 0.0})
+    d = by_dims(res, {"market": {ts[0]: "up", ts[1]: "down", ts[2]: "up", ts[3]: None}})
+    up = d[(d["group"] == "up")].iloc[0]
+    assert math.isclose(up["rho_mean"], 0.2) and up["rho_pos"] == 2 and up["dates"] == 2
+    assert d[(d["group"] == "down")].iloc[0]["rho_pos"] == 0 and len(d) == 2   # None인 시점은 뺀다
+
+
+def test_market_signals_use_only_years_before_reference_date():
+    # 한 구 세 단위, 창 0~5. 기준 시점 = 창 2 → 창 2 이전(창 번호 ≥ 2)의 해만 써야 한다
+    from data_pipeline.market import market_facts
+    rows = []
+    # 창 k별 ㎡당 가격 (k=0이 최근). 서울(=구) 가운데 변화: 창 0 +7%(많이 오른 해), 창 1 +4%, 창 2~4 +5% 이상
+    for apt, ppm in (("A", [1_500, 1_400, 1_300, 1_200, 1_100, 1_000]), ("B", [1_100, 1_000, 1_000, 1_000, 1_000, 1_000]),
+                     ("C", [1_300, 1_300, 1_250, 1_150, 1_050, 1_000])):
+        for k in range(6):
+            rows += [trade(apt=apt, date=(AS_OF - pd.DateOffset(years=k, months=11)).strftime("%Y-%m-%d"),
+                           price=ppm[k] * 50, area=50.0, group="49") for _ in range(3)]
+    df = frame(rows)
+    tf = apply_filters(df, CFG)
+    mcfg = {"max_years": 5, "max_missing_days": 31, "min_units": 1, "clip": 0.3, "min_years": 1,
+            "phase": {"strong": 0.05, "weak": 0.02}}
+    mk = market_facts(tf, AS_OF, CFG, mcfg, complex_info(df)["sgg_cd"])
+    market = {"unit": mk["unit"], "phase": mk["phase"], "min_years": 1}
+    uw = window_table(tf, hist_windows(AS_OF, 12, 10), UNIT)
+    gw = window_table(tf, hist_windows(AS_OF, 12, 10), ["sgg_cd"])
+    j_unit = pd.DataFrame(columns=UNIT + ["k", "jn_all", "jr", "n_m", "jn_m"])
+    sig = signals_at(2, AS_OF, uw, gw, j_unit, tf, complex_info(df), CFG, market=market).set_index("apt_id")
+    full = mk["sens"].reset_index().set_index("apt_id")
+    used = mk["unit"][mk["unit"]["k"] >= 2]
+    exp_a = used[(used["apt_id"] == "A") & used["k"].map(mk["phase"]).eq("up")]["x"].mean()
+    assert math.isclose(sig.loc["A", "mu"], exp_a)
+    assert not math.isclose(sig.loc["A", "mu"], full.loc["A", "mu"])   # 전체 기간 값과 다르다 (T 뒤 해를 쓰지 않음)

@@ -35,6 +35,8 @@ h2 { font-size: 20px; font-weight: 600; line-height: 1.3; }
 a { color: inherit; }
 button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* 차트를 마우스·손가락으로 누르면 브라우저 기본 검은 테두리가 생기므로 끈다. 키보드로 옮겨 왔을 때(:focus-visible)는 위 테두리가 그대로 보인다 (v0.16) */
+.chart svg:focus:not(:focus-visible) { outline: none; }
 table, .num, .price, .big, .v, input { font-variant-numeric: tabular-nums; }
 
 .wrap { max-width: 1240px; margin: 0 auto; padding-inline: clamp(16px, 4vw, 40px); }
@@ -220,7 +222,8 @@ details.opts summary { min-height: 44px; display: flex; align-items: center; fon
 
 /* 목록 */
 .tools { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
-.sel { display: flex; align-items: center; gap: 10px; }
+/* 고르기 칸(label.sel). 표의 강조 줄(tr.sel)에는 붙지 않게 label로 한정한다 (v0.16: 줄이 flex로 깨지던 문제) */
+label.sel { display: flex; align-items: center; gap: 10px; }
 .sel select {
   height: 44px;
   font-size: 16px;
@@ -312,6 +315,27 @@ details.crit > .note { max-width: 80ch; }
 .chart .lbl { fill: var(--ink); font-weight: 600; }
 .chart .xh { stroke: var(--ink2); stroke-width: 1; }
 .chart .ring { fill: var(--face); stroke: var(--accent); stroke-width: 2.5; }
+/* 해마다 막대 (v0.16): 바탕 음영 = 서울 시장 흐름, 막대 = 이 단지 − 구 가운데 */
+.chart .ph.up { fill: var(--accent); fill-opacity: 0.14; }
+.chart .hatch { stroke: var(--ink2); stroke-width: 1.6; stroke-opacity: 0.38; }
+.chart .bar { fill: var(--ink); }
+.chart .bar.on { fill: var(--accent); }
+.chart .base { stroke: var(--ink2); stroke-width: 1; }
+.chart .pick { fill: none; stroke: var(--ink2); stroke-width: 1; stroke-dasharray: 2 3; }
+/* 가격 추이의 기준금리 인상 기간 음영 (v0.16, 금리 자료가 있을 때) */
+.chart .hike { fill: var(--ink2); fill-opacity: 0.1; }
+/* 금리가 1%p 바뀌면 (v0.16) */
+.rate-cases { margin-top: 18px; }
+.rate-cases .lab { font-size: 15px; color: var(--ink2); margin-bottom: 4px; }
+.rate-t { max-width: 520px; }
+.rate-t td small { display: inline; margin-left: 6px; font-size: 12px; }
+.rate-t tr.sel td { font-weight: 600; }
+.rate-cases .note { margin-top: 6px; max-width: 80ch; }
+.mk-t { max-width: 560px; }
+.mk-t th, .mk-t td { padding: 6px 6px; font-size: 14px; }
+.mk-t th small, .mk-t td small { display: block; font-size: 12px; font-weight: 400; color: var(--ink2); }
+.mc-corr { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 15px; }
+.mc-corr small { font-size: 13px; color: var(--ink2); margin-left: 4px; }
 .loading { padding: 24px 0; color: var(--ink2); }
 details.tbl { margin-top: 6px; }
 details.tbl summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--ink2); }
@@ -395,6 +419,9 @@ details.bk > summary { min-height: 40px; display: flex; align-items: center; cur
 details.bk .note { margin-top: 6px; }
 .bk-scroll { overflow-x: auto; max-width: 100%; }
 .bk-t { max-width: 560px; margin-top: 4px; }
+.bk-dim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; font-size: 14px; color: var(--ink2); }
+.bk-dim b { color: var(--ink); font-weight: 600; }
+.bk-dim .seg button { min-width: 0; min-height: 40px; padding: 0 12px; font-size: 14px; }
 .bk-t th, .bk-t td { padding: 6px 6px; font-size: 14px; }
 .bk-t td small { font-size: 12px; }
 .bk-t th.camp small { display: block; font-size: 12px; font-weight: 400; }

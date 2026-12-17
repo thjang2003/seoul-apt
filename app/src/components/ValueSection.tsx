@@ -186,7 +186,7 @@ export function ValueSection({ meta, unit, det, names, groupLabel, bt, gap }: Pr
             과거 검증: 이 단지가 든 구간({br.labels[sel ?? 0]})의 &quot;과거 검증 반영&quot; 점수는{' '}
             {sel != null ? Math.round(evidencePoints(br.used[sel], scale)) : 50}점입니다.
           </p>
-          <BucketTable br={br} scale={scale} regimes={bt.regimes} dates={bt.dates} sel={sel} />
+          <BucketTable br={br} scale={scale} dims={bt.dims} regimes={bt.regimes} dates={bt.dates} sel={sel} />
         </>
       )}
     </>

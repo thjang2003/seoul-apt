@@ -88,7 +88,7 @@ export function changedCount(cfg: ScoreConfig, set: CritSettings): number {
 const fin = (v: number | null | undefined): number | null => (v != null && Number.isFinite(v) ? v : null);
 
 /** 기준값. 연식은 경과 연수(기준일 연도 − 준공연도), 변화는 현재 ÷ 과거 평균 − 1 또는 현재 − 과거 평균, 세대수는 임대 포함,
- *  역까지 거리는 직선 m, 언덕은 역과 높이 차의 크기(m) */
+ *  역까지 거리는 직선 m, 언덕은 역과 높이 차의 크기(m), 상승기 탄력·약세기 방어력은 그 해들에 같은 구 가운데보다 더 오른 정도의 평균 */
 export function critValue(u: Unit, c: Criterion, s: CritSetting, year: number): number | null {
   switch (c.key) {
     case 'vr':
@@ -124,6 +124,10 @@ export function critValue(u: Unit, c: Criterion, s: CritSetting, year: number): 
       return fin(u.ac);
     case 'cm':
       return fin(u.cm);
+    case 'mu':
+      return fin(u.mu);
+    case 'mw':
+      return fin(u.mw);
     default:
       return null;
   }
@@ -300,6 +304,10 @@ export function critText(c: Criterion, v: number | null): string {
       return `${Math.round(v * 100)}%`;
     case 'jg':
       return `${sign(v)}${Math.abs(v * 100).toFixed(1)}%p`;
+    case 'mu':
+    case 'mw':
+      // 그 해들에 같은 구 가운데보다 해마다 평균 몇 %p 더(덜) 올랐나
+      return `구 가운데보다 ${sign(v)}${Math.abs(v * 100).toFixed(1)}%p`;
     default:
       return `${sign(v)}${Math.abs(v * 100).toFixed(1)}%`.replace(/^\+0\.0%$/, '0.0%');
   }

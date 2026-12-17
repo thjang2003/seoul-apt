@@ -180,10 +180,11 @@ def by_group(tab: pd.DataFrame, groups: dict) -> dict[str, dict[str, np.ndarray]
     return out
 
 
-def to_json(res: dict, scale_digits: int = 4, groups: dict | None = None) -> dict:
+def to_json(res: dict, scale_digits: int = 4, groups: dict | None = None, dims: dict[str, dict] | None = None) -> dict:
     """backtest.json에 싣는 요약: 구간 정의·이름·단위×시점 수, 단독 평균·양인 시점, 함께 고려 평균·양인 시점, 점수에 쓸 값.
 
     groups({시점: 묶음 이름})를 주면 묶음마다 단독·함께 고려 평균과 양인 시점·시점 수를 "byg"에 더한다.
+    dims({나눠 보기 이름: {시점: 묶음 값}}, v0.16~)를 주면 같은 값을 나눠 보기마다 "byd"에 더한다(예: 정부 계열, 서울 시장 흐름).
     (함께 고려의 시점 수는 단독과 같다: 둘 다 구간 단위 min_units개 이상인 시점만 쓴다.)
     """
     r4 = lambda a: [None if not np.isfinite(v) else round(float(v), scale_digits) for v in a]  # noqa: E731
@@ -200,13 +201,18 @@ def to_json(res: dict, scale_digits: int = 4, groups: dict | None = None) -> dic
             "joint": r4(j.get("mean", [])), "jpos": ints(j.get("pos", [])),
             "used": r4(j.get("used", [])),
         }
-        if groups:
-            ug = by_group(r["uni"]["by_t"], groups)
-            jg = by_group(j["by_t"], groups) if j else {}
-            out[s]["byg"] = {
+        def split(by: dict) -> dict:
+            ug = by_group(r["uni"]["by_t"], by)
+            jg = by_group(j["by_t"], by) if j else {}
+            return {
                 g: {"uni": r4(ug[g]["mean"]), "upos": ints(ug[g]["pos"]),
                     "joint": r4(jg[g]["mean"]) if g in jg else [], "jpos": ints(jg[g]["pos"]) if g in jg else [],
                     "dates": ints(ug[g]["dates"])}
                 for g in ug
             }
+
+        if groups:
+            out[s]["byg"] = split(groups)
+        if dims:
+            out[s]["byd"] = {d: split(by) for d, by in dims.items() if any(v for v in by.values())}
     return out

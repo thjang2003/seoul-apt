@@ -1,6 +1,6 @@
 // "조건에 맞는 단지" 고르기와 정렬. 매수 권유가 아니라 예산·가격대 조건에 맞는지만 따진다.
 import { maxAffordable, totalNeed } from './costs';
-import { loanLimits, maxAffordableWithLoan, type LoanInput, type LoanLimits } from './loan';
+import { loanLimits, maxAffordableWithLoan, monthlyPayment, RATE_STEP, rateSteps, termYears, type Bind, type LoanInput, type LoanLimits } from './loan';
 import type { Part, Scored } from './score';
 import type { Costs, ListUnit, LoanConfig, Unit } from './types';
 
@@ -65,6 +65,41 @@ export function affordabilityWithLoan(cash: number, inp: LoanInput, cfg: LoanCon
   const loan = loanLimits(small, inp, cfg);
   const need = Math.min(loan.loan, Math.max(0, totalNeed(small, lim, costs) - Math.max(0, cash)));
   return { budget: Math.max(0, cash) + loan.loan, small, large, loan, need };
+}
+
+export interface RateCase {
+  /** 금리(연 %) */
+  rate: number;
+  /** 지금 금리에서 바꾼 폭(%p) */
+  d: number;
+  /** 전용 85㎡ 이하 매수 가능 가격 */
+  small: number | null;
+  /** 그 가격의 대출 한도 */
+  loan: number;
+  /** 그 가격에 사는 데 필요한 대출 (한도 이하) */
+  need: number;
+  /** 필요한 대출의 월 상환액 (원리금균등) */
+  monthly: number;
+  /** 한도를 정한 기준 */
+  bind: Bind | null;
+}
+
+/** 금리만 ±step%p 바꿔 본 매수 가능 가격·대출 한도·월 상환액 (같은 현금·연소득·만기·금리 유형, v0.16~).
+ *  DSR 한도만 금리에 따라 달라지므로, LTV나 집값 구간 한도가 가장 작으면 한도는 그대로이고 월 상환액만 바뀐다 */
+export function rateCases(cash: number, inp: LoanInput, cfg: LoanConfig, costs: Costs, step = RATE_STEP): RateCase[] {
+  return rateSteps(inp.rate, step).map(({ rate, d }) => {
+    const a = affordabilityWithLoan(cash, { ...inp, rate }, cfg, costs);
+    const need = a.need ?? 0;
+    return {
+      rate,
+      d,
+      small: a.small,
+      loan: a.loan?.loan ?? 0,
+      need,
+      monthly: monthlyPayment(need, rate, termYears(inp.years, cfg)),
+      bind: a.loan?.bind ?? null,
+    };
+  });
 }
 
 /** 최근 12개월 거래 중 가장 넓은 전용면적이 85㎡를 넘으면 85㎡ 초과로 본다(보수적으로) */

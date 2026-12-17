@@ -1,10 +1,11 @@
 // 단지 상세: 핵심 수치(지금 기준 가격과 계산 보기, 조건 대비 가격), 가격 추이, 조건 대비 가격(예상 가격·비교 단지),
 // 내 기준 점수(묶음별), 이 가격에 사면, 상승률 비교, 기간별 중위가,
-// 단지 정보(세대수 등), 구 안 상대 위치·비교 단지, 전세가율(과거 포함), 최근 거래.
+// 단지 정보(세대수 등), 구 안 상대 위치·비교 단지, 시장 흐름별 과거 기록(v0.16~), 전세가율(과거 포함), 최근 거래.
 import { useEffect, useState } from 'react';
 import { costBreakdown } from '../lib/costs';
 import { loadDetail } from '../lib/data';
 import { area, bytes, dot, eok, monthDay, num, pct, qLabel, shortDate, unitFlags, unitPyeong, won, ymLabel } from '../lib/format';
+import { monthSpan } from '../lib/market';
 import { priceOf, type Match } from '../lib/recommend';
 import { balanceOf, critName, critText, evidenceSetting, groupOf, PRICE_GROUP, signalOf, type CritSettings } from '../lib/score';
 import type { Inputs } from '../lib/storage';
@@ -13,6 +14,7 @@ import { BAND_NAMES, valueBand, vrPct } from '../lib/value';
 import { CagrBars } from './CagrBars';
 import { ComplexSection } from './ComplexSection';
 import { LocationSection } from './LocationSection';
+import { MarketSection } from './MarketSection';
 import { CostList } from './CostList';
 import { NowCalc } from './NowCalc';
 import { PriceChart, periodLabel, type Pt } from './PriceChart';
@@ -118,6 +120,8 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
     : [];
   const k0 = mode === 'y' ? fy : fy * 4;
   const k1 = mode === 'y' ? lastYear : meta.last_q;
+  // 기준금리 인상 기간 음영 (금리 자료가 있을 때, v0.16~)
+  const hikes = (meta.macro?.hikes ?? []).map(([a, b]) => monthSpan(a, b, mode));
   const idle =
     mode === 'y'
       ? `연도별 중위 거래가 · ${lastYear}년은 ${monthDay(meta.as_of)} 계약분까지`
@@ -255,6 +259,8 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
                   k1={k1}
                   refs={det.peak ? [{ v: det.peak[1], label: `전고점 ${eok(det.peak[1])}` }] : []}
                   idle={idle}
+                  bands={hikes}
+                  bandLabel="음영: 기준금리를 올리던 기간 (한국은행)"
                 />
                 <p className="note">
                   {det.peak
@@ -475,6 +481,7 @@ export function DetailPage({ meta, gu, id, g, unit, listErr, inp, match, rank, t
               <ComplexSection meta={meta} cx={cx} />
               <LocationSection meta={meta} lc={lc} gap={meta.kapt != null} />
               <RelSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} gap={meta.kapt != null} />
+              <MarketSection meta={meta} gu={gu} guName={guName} unit={unit} det={det} gl={gl} bt={bt} set={set} />
 
               <h2 className="gap">전세가율</h2>
               {meta.rent_available ? (

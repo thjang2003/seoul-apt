@@ -183,7 +183,21 @@ export function CriteriaPanel({ meta, set, saved, bt, onChange, bal, smode, onOp
                 </p>
               )}
               {br && bt && (
-                <BucketTable br={br} scale={scale} regimes={bt.regimes} dates={bt.dates} />
+                <BucketTable br={br} scale={scale} dims={bt.dims} regimes={bt.regimes} dates={bt.dates} />
+              )}
+              {(c.key === 'mu' || c.key === 'mw') && meta.market && (
+                <p className="note">
+                  {meta.market.max_years}년 중 서울 아파트값이 같은 단지 기준{' '}
+                  {c.key === 'mu'
+                    ? `+${Math.round(meta.market.phase.strong * 100)}% 이상 오른 해`
+                    : `+${Math.round(meta.market.phase.weak * 100)}% 미만이던 해(내린 해 포함)`}
+                  에 같은 구 가운데보다 해마다 평균 몇 %p 더 올랐는지입니다(그런 해에 거래가 {meta.market.min_years}번 이상 있어야 내고, 해마다
+                  차이는 ±{Math.round(meta.market.clip * 100)}%p에서 자름). 목록{' '}
+                  {meta.market.coverage.units.toLocaleString('ko-KR')}개 중{' '}
+                  {(c.key === 'mu' ? meta.market.coverage.mu : meta.market.coverage.mw).toLocaleString('ko-KR')}개만 값이 있고 나머지는 후보 안
+                  순위에서 {cfg.missing_percentile}점입니다. 과거 기록이며 다음 {c.key === 'mu' ? '상승기' : '약세기'}에도 그렇다는 보장은 없습니다. 단지
+                  상세의 &quot;시장 흐름별 과거 기록&quot;에 해마다 값이 있습니다.
+                </p>
               )}
               {c.key === 'sd' && meta.location && (
                 <p className="note">

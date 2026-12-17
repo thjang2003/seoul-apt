@@ -29,6 +29,8 @@
 | `location` | 단지 위치 지표(있을 때만, v0.9~, `docs/location.md`): `complexes` 앱 목록 단지 수, `with_coords` 그중 좌표가 있는 단지 수, `stations` 비교한 역 수(이름으로 묶음), `coords_source` 좌표 출처, `coords_by_source` 출처별 단지 수(`parcel` 필지 중심, `road_building` 도로명주소 건물 중심, v0.11~), `distance`·`height` 값의 뜻, `within_800m_share` 직선 800m 안 단지 비율, `st_m_median` 역까지 거리 중위값(m), `abs_hd_m_median` 높이 차 크기 중위값(m), `walk_m` 역세권 기준 직선거리(m), `walk_note` 그 설명, `dem_attribution` 표고 자료 출처 표기 |
 | `school` | 학군 지표(있을 때만, v0.10~, `docs/school_zone.md`): `complexes` 값이 있는 단지 수, `elementary` 비교한 공립 초등학교 수, `elementary_source` 학교 위치 출처, `el_m_median` 초등학교까지 거리 중위값(m), `academy_radius_m` 학원 수를 세는 반경(m), `academy_source` 학원 자료 출처. 학원 건물 좌표를 받은 뒤에는 `academies_fetched_at` 학원 목록 수집 시각, `buildings`·`buildings_found` 학원 건물 수와 좌표를 찾은 수, `academies`·`academies_found` 학원·교습소 수와 그중 센 수, `ac_n_median` 반경 안 학원 수 중위값 |
 | `commute` | 업무지구 접근성(있을 때만, v0.10~, `docs/commute.md`): `source` 지하철 시간 출처, `search_dt` 검색 일시, `stations`·`stations_with_times` 역 수와 네 업무지구 시간이 모두 있는 역 수, `complexes` 값이 있는 단지 수, `destinations` 업무지구 `[{key, name, stations, weight}]`, `walk_m_per_min`·`first_wait_min`·`search_m`·`full_min`·`zero_min` 계산 기준(`config/commute.yaml`), `median_min` 업무지구별 시간 중위값(분) |
+| `market` | 서울 시장 흐름과 시장 흐름별 과거 기록 기준(v0.16~, `config/market.yaml`, `docs/market.md`): `max_years` 본 해 수, `min_units` 서울·구 변화를 낼 최소 단위 수, `clip` 해마다 차이를 자르는 크기, `min_years` 상승기 탄력·약세기 방어력을 낼 최소 해 수, `phase` 흐름 기준 `{strong, weak, labels: {up, mid, down}}`, `years` 해마다 `[k, 창 시작일, 창 끝일, 서울 같은 단지 기준 변화(창 k+1 → 창 k), 비교 단위 수, 흐름(up/mid/down/null)]`(k 오름차순), `gu` 구별 `{구코드: [[k, 같은 단지 기준 변화(단위가 적으면 null), 단위 수], ...]}`, `coverage` 목록 단위 수와 `mu`·`mw` 값이 있는 단위 수 |
+| `macro` | 금리·주가(있을 때만, v0.16~, 한국은행 ECOS, `scripts/collect_macro_v1.py`): `source`, `fetched_at` 수집 시각, `series` 계열별 `{name, unit, table, stat, item, first, last, months}`, `min_months` 창 평균을 낼 최소 달 수, `dims` 나눠 보기 이름·묶음(`config/macro.yaml`), `years` 해마다 `{k, base_rate·mortgage_rate·ktb3·kospi: [창 평균, 앞 창 대비 변화(코스피는 비율, 금리는 %p)]}`, `hikes` 기준금리를 올리던 기간 `[[첫 인상 달, 마지막 인상 달], ...]`("YYYY-MM") |
 | `value` | 조건 대비 가격(있을 때만, v0.15~, `docs/value.md`): `bandwidth_m`·`same_gu_only`·`gu_prior`·`weight_cap`·`comparables` 계산 기준(`config/value.yaml`), `label` 화면 표현 경계 `{low, high, very_low, very_high}`, `accuracy` 자기 단지를 빼고 맞힌 오차 `{median, by_n: [[거래 수 구간, 오차 중위, 단위 수], ...], units}`, `shares` 표현별 단위 비율, `effects` 같은 동네에서 조건 하나만 다를 때 ㎡당 가격 차이 `[[설명, 배수 − 1], ...]`, `units`·`dongs` 회귀에 쓴 단위·법정동 수 |
 
 ## list/{구코드}.json — 목록
@@ -62,6 +64,8 @@
 | `cm` | 업무지구 접근성 원값 0~3.5 (경로 시간표를 받은 뒤, 없으면 없음) |
 | `vr` | 조건 대비 가격 = 지금 기준 ㎡당 가격 ÷ 예상 ㎡당 가격 − 1 (v0.15~, `docs/value.md`). −0.18 = 같은 구 주변 단지 시세를 이 단지 조건으로 고친 값보다 18% 낮음 |
 | `ve` | 예상 가격(만원) = 예상 ㎡당 가격 × `na` |
+| `mu` | 상승기 탄력(v0.16~, `docs/market.md`): 서울이 많이 오른 해(같은 단지 기준 +5% 이상)에 같은 구 가운데보다 더 오른 정도(해마다 ±30%p에서 자름)의 평균. 그런 해가 3번 미만이면 null |
+| `mw` | 약세기 방어력(v0.16~): 서울이 약했던 해(+2% 미만, 내린 해 포함)에 같은 구 가운데보다 더 오른 정도의 평균. 그런 해가 3번 미만이면 null |
 
 ## detail/{구코드}.json — 상세
 
@@ -81,6 +85,7 @@
 | `nt` | 지금 기준 가격에 쓴 거래 `[계약일, 층, 금액, 전용면적, 보정 배수]` (최근 것부터, v0.8~). 보정 배수 × 금액 = 기준 달 수준 |
 | `vc` | 조건 대비 가격의 비교 단위 `[단지 ID, 면적 그룹, 거리 m, ㎡당 지금 기준 가격(만원), 조건 보정 배수, 몫]` (무게가 큰 순, v0.15~). ㎡당 가격 × 보정 배수 = 이 단지 조건으로 고친 값. 이름은 파일의 `nm` |
 | `vp` | 예상 가격에서 구 평균(이 단지 빼고)이 차지한 몫 (주변 단지가 적을수록 큼) |
+| `mh` | 해마다 `[k, 이 단위 변화(창 k+1 → 창 k ㎡당 중위가, 두 창 모두 3건 이상), 같은 구 가운데 대비 차이(±`market.clip`에서 자름, 구 값이 없으면 null)]` (v0.16~). 서울 흐름은 `meta.market.years`의 같은 k |
 
 `cx` — 단지(id)별 공동주택 단지 정보. 국토교통부 공동주택관리정보시스템(K-apt)에 등록된 단지와 주소로 이은 단지만 있다(`docs/complexes.md`).
 
@@ -126,14 +131,15 @@
 
 ## backtest.json — 점수 기준 과거 검증
 
-`scripts/backtest_signals_v6.py`가 만든다(설명은 `docs/backtest.md`, v0.15~ 20년). 앱은 "내 기준" 칸에서 기준마다 검증 결과 한 줄과 구간별 표를 보여 주고, "과거 검증 반영" 점수에 `buckets`의 `used`를 쓴다.
+`scripts/backtest_signals_v7.py`가 만든다(설명은 `docs/backtest.md`, v0.15~ 20년, v0.16~ 나눠 보기). 앱은 "내 기준" 칸에서 기준마다 검증 결과 한 줄과 구간별 표를 보여 주고, "과거 검증 반영" 점수에 `buckets`의 `used`를 쓴다.
 
-`{as_of, dates: [기준 시점...], signals: {key: {name, desc, h1, h2}}, buckets: {key: {...}}, regimes: {...}}`
+`{as_of, dates: [기준 시점...], signals: {key: {name, desc, h1, h2}}, buckets: {key: {...}}, dims: {...}, regimes: {...}}`
 
 | 키 | 뜻 |
 |---|---|
 | `dates` | 기준 시점(해마다 데이터 기준일과 같은 월·일, 2006~2024. v0.14까지는 2019~2024) |
-| `signals.{key}` | 기준(`c1`·`c2`·`c3`·`c5` 상승률, `dd` 전고점 대비, `rn` 구 대비 수준, `rg` 구 대비 수준 변화, `jr` 전세가율, `jg` 전세가율 변화, `age` 연식, `n` 거래량, `hh` 세대수, `sd` 역까지 거리, `hl` 높이 차, `el` 초등학교 거리, `ac` 학원 수, `cm` 업무지구 접근성, `vr` 조건 대비 가격) |
-| `h1`, `h2` | 기준 시점 다음 1년·2년 변화로 본 결과. `dates` 비교한 시점 수, `rho` 같은 구 안 순위 상관의 평균, `pos` 상관이 양수였던 시점 수, `spread` 구 안 기준값 상위 20% 단위와 하위 20% 단위의 이후 변화 중위값 차이(시점 평균), `spos` 그 차이가 양수였던 시점 수, `verdict` 높을수록 / 낮을수록 / 일정하지 않음 / 판단 보류 (판정 규칙은 `docs/backtest.md`).<br>`camps` 정부 계열별 `{계열: [ρ 평균, 양수 시점, 시점 수]}` (v0.15~) |
-| `buckets.{key}` | 구간별 비교(v0.15~). `kind` edges(경계) / q5(구 안 5분위), `edges` 구간 아래 경계(null = −∞), `labels` 구간 이름(마지막에 "자료 없음"·"지금 목록에 없는 단지"가 붙을 수 있음), `n` 구간별 단위×시점 수.<br>`uni`·`upos`·`udates` 이 기준만으로 나눈 구간의 이듬해 변화 − 같은 구·시점 가운데(시점 평균), 양수였던 시점 수, 시점 수.<br>`joint`·`jpos` 다른 기준을 함께 고려한 값(시점마다 모든 기준 구간을 한 회귀에 넣음)과 양수 시점 수, `used` 시점마다 엇갈린 만큼 0 쪽으로 줄인 값(과거 검증 반영 점수에 씀).<br>`byg` 정부 계열별 `{계열: {uni, upos, joint, jpos, dates}}` |
+| `signals.{key}` | 기준(`c1`·`c2`·`c3`·`c5` 상승률, `dd` 전고점 대비, `rn` 구 대비 수준, `rg` 구 대비 수준 변화, `jr` 전세가율, `jg` 전세가율 변화, `age` 연식, `n` 거래량, `hh` 세대수, `sd` 역까지 거리, `hl` 높이 차, `el` 초등학교 거리, `ac` 학원 수, `cm` 업무지구 접근성, `vr` 조건 대비 가격, v0.16~ `mu` 상승기 탄력, `mw` 약세기 방어력) |
+| `h1`, `h2` | 기준 시점 다음 1년·2년 변화로 본 결과. `dates` 비교한 시점 수, `rho` 같은 구 안 순위 상관의 평균, `pos` 상관이 양수였던 시점 수, `spread` 구 안 기준값 상위 20% 단위와 하위 20% 단위의 이후 변화 중위값 차이(시점 평균), `spos` 그 차이가 양수였던 시점 수, `verdict` 높을수록 / 낮을수록 / 일정하지 않음 / 판단 보류 (판정 규칙은 `docs/backtest.md`).<br>`camps` 정부 계열별 `{계열: [ρ 평균, 양수 시점, 시점 수]}` (v0.15~).<br>`dims` 나눠 보기별 `{나눠 보기: {묶음: [ρ 평균, 양수 시점, 시점 수]}}` (v0.16~, `h1`만) |
+| `buckets.{key}` | 구간별 비교(v0.15~). `kind` edges(경계) / q5(구 안 5분위), `edges` 구간 아래 경계(null = −∞), `labels` 구간 이름(마지막에 "자료 없음"·"지금 목록에 없는 단지"가 붙을 수 있음), `n` 구간별 단위×시점 수.<br>`uni`·`upos`·`udates` 이 기준만으로 나눈 구간의 이듬해 변화 − 같은 구·시점 가운데(시점 평균), 양수였던 시점 수, 시점 수.<br>`joint`·`jpos` 다른 기준을 함께 고려한 값(시점마다 모든 기준 구간을 한 회귀에 넣음)과 양수 시점 수, `used` 시점마다 엇갈린 만큼 0 쪽으로 줄인 값(과거 검증 반영 점수에 씀).<br>`byd` 나눠 보기별 `{나눠 보기: {묶음: {uni, upos, joint, jpos, dates}}}` (v0.16~, 정부 계열은 `byd.gov`). v0.15의 `byg`(정부 계열만)는 v0.16부터 싣지 않는다(앱은 둘 다 읽는다) |
+| `dims` | 나눠 보기 정의(v0.16~): `{gov 정부 계열, market 서울 시장 흐름, kospi 주가 흐름, base_rate 금리 흐름: {name, labels: {묶음: 이름}, by_date: [기준 시점마다 묶음(없으면 null)]}}`. 비교한 해(기준 시점 다음 12개월 → 그다음 12개월)의 흐름으로 나눈다. 주가·금리는 금리·주가 자료가 있을 때만 |
 | `regimes` | 정부 기간(`config/regimes.yaml`, v0.15~): `camps` 계열 이름 `{민주, 보수}`, `presidents` `[{name, party, camp, start, end}]`, `by_date` 기준 시점마다 `[대통령, 계열]`(비교 기간(기준 시점 뒤 6~18개월)에 가장 오래 재임한 대통령) |

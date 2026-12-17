@@ -65,3 +65,14 @@ def test_to_json_groups():
     g = out["a"]["byg"]
     assert set(g) == {"보수", "민주"} and g["보수"]["dates"] == [2, 2] and g["민주"]["dates"] == [1, 1]
     assert g["민주"]["joint"][1] > 0 and out["a"]["kind"] == "edges" and out["a"]["labels"] == ["0", "1"]
+
+
+def test_to_json_dims():
+    p = _panel(1)
+    spec = {"edges": [0, 1], "labels": ["0", "1"]}
+    res = bucket_backtest(p, {"a": spec}, min_units=20)
+    out = to_json(res, dims={"market": {T1: "up", T2: "down", T3: "up"}, "kospi": {T1: None, T2: None, T3: None}})
+    d = out["a"]["byd"]
+    assert set(d) == {"market"}                                   # 값이 하나도 없는 나눠 보기는 싣지 않는다
+    assert d["market"]["up"]["dates"] == [2, 2] and d["market"]["down"]["dates"] == [1, 1]
+    assert "byg" not in out["a"]

@@ -25,7 +25,7 @@ weight_labels: ["안 봄", "조금", "보통", "중요"]
 missing_percentile: 50
 
 groups:
-  - {key: price, name: 가격 판단, desc: "지금 가격이 비슷한 조건의 단지·자기 과거·전세에 비해 낮은 편인가"}
+  - {key: price, name: 가격 판단, desc: "지금 가격이 비슷한 조건의 단지·자기 과거·전세에 비해 낮은 편인가, 시장 흐름에 따라 어떻게 움직였나"}
   - {key: traffic, name: 교통, desc: "역·업무지구까지 가까운가"}
   - {key: school, name: 학군, desc: "초등학교·학원이 가까운가"}
   - {key: complex, name: 단지, desc: "얼마나 새것이고 큰가, 거래가 활발한가"}
@@ -126,6 +126,31 @@ criteria:
     basis: convention
     signal: jr
     labels: {high: 높을수록, low: 낮을수록}
+    buckets: {q5: true}
+
+  # ── 시장 흐름별 과거 기록 (v0.16, 2026-12-17 사용자 결정: "거시점수는 제외하고 팩트 위주로") ───────────────────────
+  # 서울이 많이 오른 해·약했던 해에 이 단지가 같은 구 가운데 단지보다 얼마나 더 올랐는지의 평균(data_pipeline/market.py,
+  # config/market.yaml). 앞으로 서울이 오를지 내릴지는 점치지 않는다. 상세 화면에 사실로 보여 주고, 점수에는 원하는 사람만 켠다(기본 안 봄)
+  - key: mu
+    name: 상승기 탄력
+    group: price
+    field: mu                # 많이 오른 해(서울 같은 단지 기준 +5% 이상)의 (단지 변화 − 같은 구 가운데 변화) 평균, 그런 해 3개 이상
+    dir: high                # 상승기에 더 올랐을수록 (흔히 쓰는 방향)
+    weight: 0                # 안 봄 — 사실로 보여 주고, 점수에 넣을지는 사용자가 정한다
+    basis: convention
+    signal: mu
+    labels: {high: 상승기에 더 올랐을수록, low: 상승기에 덜 올랐을수록}
+    buckets: {q5: true}
+
+  - key: mw
+    name: 약세기 방어력
+    group: price
+    field: mw                # 약했던 해(+2% 미만, 내린 해 포함)의 (단지 변화 − 같은 구 가운데 변화) 평균, 그런 해 3개 이상
+    dir: high                # 약세기에 덜 내렸을수록(같은 구 가운데보다 잘 버텼을수록, 흔히 쓰는 방향)
+    weight: 0                # 안 봄 (mu와 같은 이유)
+    basis: convention
+    signal: mw
+    labels: {high: 약세기에 잘 버텼을수록, low: 약세기에 많이 내렸을수록}
     buckets: {q5: true}
 
   # ── 교통 ── 위치 기준 (2차 기획 2단계, v0.9, 2026-12-16). 단지 좌표는 브이월드 연속지적도 필지 중심(근사), 방법은 docs/location.md

@@ -397,6 +397,11 @@ def compute_units(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Ti
     else:
         stats["jr_avg5"] = np.nan
         stats["jr_avg10"] = np.nan
+    # 시장 흐름별 과거 기록 (v0.16~, data_pipeline/market.py, config/market.yaml): 해마다 같은 구 가운데 대비 변화(최근 20년),
+    # 서울이 많이 오른 해·약했던 해 평균(상승기 탄력 mu·약세기 방어력 mw). market이 이 모듈을 쓰므로 여기서 불러온다
+    from .market import market_config, market_facts
+    market = market_facts(trades_f, as_of, cfg, market_config(), info["sgg_cd"])
+    stats = stats.join(market["sens"])
     stats["low_sample"] = stats["n_recent"] < smp["low_sample_n"]
     stats = stats.reset_index()
     stats = stats.join(info, on="apt_id")
@@ -439,6 +444,7 @@ def compute_units(trades: pd.DataFrame, rents: pd.DataFrame | None, as_of: pd.Ti
         "jeonse_area": j_area_k[j_area_k["k"] == 0].drop(columns="k").merge(keys, on=UNIT),
         "jeonse_hist": j_unit_k.dropna(subset=["jr"]).merge(keys, on=UNIT),
         "unit_w": unit_w.merge(keys, on=UNIT),
+        "market": {**market, "unit": market["unit"].merge(keys, on=UNIT)},
         "gu_ix": gu_ix,
         "seoul_ix": seoul_ix,
         "hist_windows": wins,
