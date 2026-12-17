@@ -1,183 +1,229 @@
 {
- "built_at": "2026-12-15T12:22:53+09:00",
- "stations": {
-  "rows": 517,
-  "usable": 516,
-  "in_seoul": 404,
-  "lines": 22,
-  "status": {
-   "ok": 512,
-   "review": 2,
-   "fixed": 2,
-   "excluded": 1
+  "built_at": "2026-12-15T12:22:53+09:00",
+  "stations": {
+    "rows": 517,
+    "usable": 516,
+    "in_seoul": 404,
+    "lines": 22,
+    "status": {
+      "ok": 512,
+      "review": 2,
+      "fixed": 2,
+      "excluded": 1
+    },
+    "src": {
+      "kric": 514,
+      "seoul_metro": 2
+    },
+    "kric_ref_date": [
+      "2026-06-18"
+    ],
+    "sources": {
+      "kric": {
+        "title": "국가철도공단_도시광역철도 역사정보 (철도데이터포털 표준데이터, 전 노선)",
+        "data_go_kr_id": "15093755",
+        "license": "이용허락범위 제한 없음",
+        "fetched_at": "2026-12-15T12:16:24+09:00"
+      },
+      "metro": {
+        "title": "서울교통공사_1_8호선 역사 좌표(위경도) 정보",
+        "data_go_kr_id": "15099316",
+        "license": "이용허락범위 제한 없음",
+        "fetched_at": "2026-12-15T12:16:26+09:00"
+      },
+      "metro9": {
+        "title": "서울교통공사_9호선 2_3단계 역사 좌표(위경도) 정보 (언주~중앙보훈병원)",
+        "data_go_kr_id": "15099317",
+        "license": "이용허락범위 제한 없음",
+        "fetched_at": "2026-12-15T12:18:33+09:00"
+      }
+    },
+    "rules": {
+      "bbox": {
+        "lat_min": 37.4,
+        "lat_max": 37.73,
+        "lon_min": 126.73,
+        "lon_max": 127.22
+      },
+      "agree_m": 400,
+      "min_gap_m": 250,
+      "dup_m": 50,
+      "detour": {
+        "excess_m": 1500,
+        "ratio": 2.0
+      },
+      "transfer_far_m": 700
+    }
   },
-  "src": {
-   "kric": 514,
-   "seoul_metro": 2
+  "elevation": {
+    "title": "Copernicus DEM GLO-30 (유럽우주국, 1초 격자 약 30m, 지표면 모델)",
+    "tiles": [
+      "Copernicus_DSM_COG_10_N37_00_E126_00_DEM.tif",
+      "Copernicus_DSM_COG_10_N37_00_E127_00_DEM.tif"
+    ],
+    "fetched_at": [
+      "2026-12-15T12:16:41+09:00",
+      "2026-12-15T12:16:45+09:00"
+    ],
+    "method": {
+      "radius_m": 150,
+      "tol_m": 1.0,
+      "iterations": 8,
+      "min_cells": 12
+    },
+    "vertical_datum": "EGM2008",
+    "attribution": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
   },
-  "kric_ref_date": [
-   "2026-06-18"
-  ],
-  "sources": {
-   "kric": {
-    "title": "국가철도공단_도시광역철도 역사정보 (철도데이터포털 표준데이터, 전 노선)",
-    "data_go_kr_id": "15093755",
-    "license": "이용허락범위 제한 없음",
-    "fetched_at": "2026-12-15T12:16:24+09:00"
-   },
-   "metro": {
-    "title": "서울교통공사_1_8호선 역사 좌표(위경도) 정보",
-    "data_go_kr_id": "15099316",
-    "license": "이용허락범위 제한 없음",
-    "fetched_at": "2026-12-15T12:16:26+09:00"
-   },
-   "metro9": {
-    "title": "서울교통공사_9호선 2_3단계 역사 좌표(위경도) 정보 (언주~중앙보훈병원)",
-    "data_go_kr_id": "15099317",
-    "license": "이용허락범위 제한 없음",
-    "fetched_at": "2026-12-15T12:18:33+09:00"
-   }
+  "schools": {
+    "title": "전국초중등학교위치표준데이터 (교육부, 공공데이터포털 표준데이터)",
+    "data_go_kr_id": "15021148",
+    "fetched_at": "2026-12-15T12:19:09+09:00",
+    "ref_date": [
+      "2026-10-01"
+    ],
+    "rows": 1313,
+    "by_level": {
+      "초등학교": 606,
+      "중학교": 388,
+      "고등학교": 319
+    }
   },
-  "rules": {
-   "bbox": {
-    "lat_min": 37.4,
-    "lat_max": 37.73,
-    "lon_min": 126.73,
-    "lon_max": 127.22
-   },
-   "agree_m": 400,
-   "min_gap_m": 250,
-   "dup_m": 50,
-   "detour": {
-    "excess_m": 1500,
-    "ratio": 2.0
-   },
-   "transfer_far_m": 700
+  "location": {
+    "built_at": "2026-12-16T20:43:48+09:00",
+    "complexes": 5711,
+    "with_coords": 5711,
+    "stations": 405,
+    "coords_source": "브이월드 2D 데이터 API 연속지적도(LP_PA_CBND_BUBUN) 필지 중심 5,693곳, 지번으로 못 찾은 18곳은 실거래 신고 도로명주소의 도로명주소 건물(LT_C_SPBD) 중심, 2026-12-16 수집 (국토교통부)",
+    "coords_by_source": {
+      "parcel": 5693,
+      "road_building": 18
+    },
+    "distance": "가장 가까운 역까지 직선거리(m)",
+    "height": "단지 지면 높이 − 가장 가까운 역 지면 높이(m), Copernicus DEM에서 추정한 근사치",
+    "within_800m_share": 0.8296,
+    "st_m_median": 476,
+    "abs_hd_m_median": 4.6
+  },
+  "school": {
+    "built_at": "2026-12-16T20:43:15+09:00",
+    "complexes": 5711,
+    "elementary": 566,
+    "elementary_source": "전국초중등학교위치표준데이터 (교육부, 공공데이터포털 15021148), 공립 초등학교",
+    "el_m_median": 349,
+    "academy_radius_m": 1000,
+    "academy_source": "학원교습소정보 (나이스 교육정보 개방포털), 입시·보습·어학(성인 과정 제외) 학원·교습소",
+    "academies_fetched_at": "2026-12-16T18:34:48+09:00",
+    "buildings": 7619,
+    "buildings_found": 7606,
+    "academies": 15326,
+    "academies_found": 15311,
+    "ac_n_median": 97
+  },
+  "commute": {
+    "built_at": "2026-12-16T21:49:33+09:00",
+    "source": "서울교통공사_최단경로이동정보 (공공데이터포털 15143842), 평일 오전 8시 최소 시간 경로",
+    "search_dt": "2026-12-16 08:00:00",
+    "stations": 405,
+    "stations_with_times": 405,
+    "complexes": 5711,
+    "destinations": [
+      {
+        "key": "gangnam",
+        "name": "강남",
+        "stations": [
+          "강남"
+        ],
+        "weight": 1
+      },
+      {
+        "key": "yeouido",
+        "name": "여의도",
+        "stations": [
+          "여의도"
+        ],
+        "weight": 1
+      },
+      {
+        "key": "cbd",
+        "name": "종각·광화문",
+        "stations": [
+          "종각",
+          "광화문"
+        ],
+        "weight": 1
+      },
+      {
+        "key": "pangyo",
+        "name": "판교",
+        "stations": [
+          "판교"
+        ],
+        "weight": 0.5
+      }
+    ],
+    "walk_m_per_min": 80,
+    "first_wait_min": 3,
+    "search_m": 1500,
+    "full_min": 30,
+    "zero_min": 60,
+    "median_min": {
+      "gangnam": 40.7,
+      "yeouido": 36.0,
+      "cbd": 38.0,
+      "pangyo": 56.5
+    }
+  },
+  "lines": {
+    "built_at": "2026-12-17T11:39:02+09:00",
+    "source": "역 번호·이웃 역: 서울교통공사_최단경로이동정보 (공공데이터포털 15143842) 응답, 역 좌표: data/ref/stations.csv",
+    "lines": 22,
+    "rows": 517,
+    "no_number": 5
+  },
+  "macro": {
+    "fetched_at": "2026-12-17T18:31:35+09:00",
+    "source": "한국은행 경제통계시스템(ECOS) Open API",
+    "series": {
+      "base_rate": {
+        "name": "한국은행 기준금리",
+        "unit": "연%",
+        "table": "1.3.1. 한국은행 기준금리 및 여수신금리",
+        "stat": "722Y001",
+        "item": "0101000",
+        "first": "2005-01",
+        "last": "2026-11",
+        "months": 263
+      },
+      "mortgage_rate": {
+        "name": "예금은행 주택담보대출 금리(신규취급액)",
+        "unit": "연%",
+        "table": "1.3.3.2.1. 예금은행 대출금리(신규취급액 기준)",
+        "stat": "121Y006",
+        "item": "BECBLA0302",
+        "first": "2005-01",
+        "last": "2026-10",
+        "months": 262
+      },
+      "ktb3": {
+        "name": "국고채 3년 금리",
+        "unit": "연%",
+        "table": "1.3.2.2. 시장금리(월,분기,년)",
+        "stat": "721Y001",
+        "item": "5020000",
+        "first": "2005-01",
+        "last": "2026-11",
+        "months": 263
+      },
+      "kospi": {
+        "name": "코스피 지수(월평균)",
+        "unit": "1980.01.04=100",
+        "table": "1.5.1.2. 주식시장(월,년)",
+        "stat": "901Y014",
+        "item": "1080000",
+        "first": "2005-01",
+        "last": "2026-10",
+        "months": 262
+      }
+    }
   }
- },
- "elevation": {
-  "title": "Copernicus DEM GLO-30 (유럽우주국, 1초 격자 약 30m, 지표면 모델)",
-  "tiles": [
-   "Copernicus_DSM_COG_10_N37_00_E126_00_DEM.tif",
-   "Copernicus_DSM_COG_10_N37_00_E127_00_DEM.tif"
-  ],
-  "fetched_at": [
-   "2026-12-15T12:16:41+09:00",
-   "2026-12-15T12:16:45+09:00"
-  ],
-  "method": {
-   "radius_m": 150,
-   "tol_m": 1.0,
-   "iterations": 8,
-   "min_cells": 12
-  },
-  "vertical_datum": "EGM2008",
-  "attribution": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
- },
- "schools": {
-  "title": "전국초중등학교위치표준데이터 (교육부, 공공데이터포털 표준데이터)",
-  "data_go_kr_id": "15021148",
-  "fetched_at": "2026-12-15T12:19:09+09:00",
-  "ref_date": [
-   "2026-10-01"
-  ],
-  "rows": 1313,
-  "by_level": {
-   "초등학교": 606,
-   "중학교": 388,
-   "고등학교": 319
-  }
- },
- "location": {
-  "built_at": "2026-12-16T20:43:48+09:00",
-  "complexes": 5711,
-  "with_coords": 5711,
-  "stations": 405,
-  "coords_source": "브이월드 2D 데이터 API 연속지적도(LP_PA_CBND_BUBUN) 필지 중심 5,693곳, 지번으로 못 찾은 18곳은 실거래 신고 도로명주소의 도로명주소 건물(LT_C_SPBD) 중심, 2026-12-16 수집 (국토교통부)",
-  "coords_by_source": {
-   "parcel": 5693,
-   "road_building": 18
-  },
-  "distance": "가장 가까운 역까지 직선거리(m)",
-  "height": "단지 지면 높이 − 가장 가까운 역 지면 높이(m), Copernicus DEM에서 추정한 근사치",
-  "within_800m_share": 0.8296,
-  "st_m_median": 476,
-  "abs_hd_m_median": 4.6
- },
- "school": {
-  "built_at": "2026-12-16T20:43:15+09:00",
-  "complexes": 5711,
-  "elementary": 566,
-  "elementary_source": "전국초중등학교위치표준데이터 (교육부, 공공데이터포털 15021148), 공립 초등학교",
-  "el_m_median": 349,
-  "academy_radius_m": 1000,
-  "academy_source": "학원교습소정보 (나이스 교육정보 개방포털), 입시·보습·어학(성인 과정 제외) 학원·교습소",
-  "academies_fetched_at": "2026-12-16T18:34:48+09:00",
-  "buildings": 7619,
-  "buildings_found": 7606,
-  "academies": 15326,
-  "academies_found": 15311,
-  "ac_n_median": 97
- },
- "commute": {
-  "built_at": "2026-12-16T21:49:33+09:00",
-  "source": "서울교통공사_최단경로이동정보 (공공데이터포털 15143842), 평일 오전 8시 최소 시간 경로",
-  "search_dt": "2026-12-16 08:00:00",
-  "stations": 405,
-  "stations_with_times": 405,
-  "complexes": 5711,
-  "destinations": [
-   {
-    "key": "gangnam",
-    "name": "강남",
-    "stations": [
-     "강남"
-    ],
-    "weight": 1
-   },
-   {
-    "key": "yeouido",
-    "name": "여의도",
-    "stations": [
-     "여의도"
-    ],
-    "weight": 1
-   },
-   {
-    "key": "cbd",
-    "name": "종각·광화문",
-    "stations": [
-     "종각",
-     "광화문"
-    ],
-    "weight": 1
-   },
-   {
-    "key": "pangyo",
-    "name": "판교",
-    "stations": [
-     "판교"
-    ],
-    "weight": 0.5
-   }
-  ],
-  "walk_m_per_min": 80,
-  "first_wait_min": 3,
-  "search_m": 1500,
-  "full_min": 30,
-  "zero_min": 60,
-  "median_min": {
-   "gangnam": 40.7,
-   "yeouido": 36.0,
-   "cbd": 38.0,
-   "pangyo": 56.5
-  }
- },
- "lines": {
-  "built_at": "2026-12-17T11:39:02+09:00",
-  "source": "역 번호·이웃 역: 서울교통공사_최단경로이동정보 (공공데이터포털 15143842) 응답, 역 좌표: data/ref/stations.csv",
-  "lines": 22,
-  "rows": 517,
-  "no_number": 5
- }
 }
